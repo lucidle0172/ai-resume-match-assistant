@@ -31,14 +31,13 @@ AI Resume Match Assistant 是一个面向实习求职场景的本地 Streamlit �
 
 ## 项目截图
 
-> 当前仓库预留截图路径，后续运行项目后可将截图放入 `assets/` 目录。
+应用首页展示 JD / 简历输入、分析概览和求职材料生成结果。
 
-![项目总览](assets/screenshot_overview.png)
+![项目概览](assets/screenshot_overview.png)
 
-可继续补充：
+报告页展示能力缺口、优化建议、投递话术和详细分析结果。
 
-- `assets/screenshot_overview.png`：应用首屏、分析概览和求职材料生成区域。
-- `assets/screenshot_report.png`：能力缺口、报告下载和详细关键词分析区域。
+![报告与能力缺口](assets/screenshot_report.png)
 
 ## 快速开始
 
