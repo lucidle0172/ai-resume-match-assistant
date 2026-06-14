@@ -13,6 +13,7 @@ from core.keyword_utils import get_jieba_custom_words
 from core.report_builder import build_markdown_report
 from core.text_processing import setup_jieba
 from core.trace_builder import build_agent_trace_markdown
+from storage.application_store import ApplicationStore
 from workflows.job_application_workflow import JobApplicationWorkflow
 from workflows.langgraph_workflow import LangGraphJobApplicationWorkflow, LangGraphUnavailableError
 
@@ -66,6 +67,18 @@ def main() -> int:
                 raise AssertionError("LangGraph 模式应返回 workflow_type=langgraph。")
             assert_consistent_with_rule_based(jd_text, resume_text, match_result, llm_enabled=args.llm)
 
+        if args.save_history:
+            record_id = save_sample_history(
+                workflow_result,
+                match_result,
+                jd_text,
+                resume_text,
+                analysis_report,
+                agent_trace_report,
+                llm_enabled=args.llm,
+            )
+            print(f"已保存样例分析到投递记录，记录 ID: {record_id}")
+
     except Exception as exc:
         print(f"Sample validation failed: {exc}", file=sys.stderr)
         return 1
@@ -86,6 +99,11 @@ def parse_args() -> argparse.Namespace:
         "--llm",
         action="store_true",
         help="Try optional LLM enhancement. Default validation keeps LLM disabled.",
+    )
+    parser.add_argument(
+        "--save-history",
+        action="store_true",
+        help="Save the sample analysis into local application history. Default validation does not write DB.",
     )
     return parser.parse_args()
 
@@ -147,6 +165,46 @@ def assert_consistent_with_rule_based(
             "LangGraph 匹配等级与规则版不一致："
             f"langgraph={langgraph_match_result['level']!r}, rule_based={rule_based_match_result['level']!r}"
         )
+
+
+def save_sample_history(
+    workflow_result: dict[str, object],
+    match_result: dict[str, object],
+    jd_text: str,
+    resume_text: str,
+    analysis_report: str,
+    agent_trace_report: str,
+    llm_enabled: bool = False,
+) -> int:
+    return ApplicationStore().save_record(
+        {
+            "company_name": "样例公司",
+            "job_title": "AI 提效工程师实习样例岗位",
+            "role_type": ROLE_TYPE,
+            "workflow_type": workflow_result.get("workflow_type", "rule_based"),
+            "llm_enabled": llm_enabled,
+            "score": match_result.get("score", 0.0),
+            "tfidf_score": match_result.get("tfidf_score", 0.0),
+            "core_coverage_score": match_result.get("core_coverage_score", 0.0),
+            "level": match_result.get("level", ""),
+            "matched_keywords_count": match_result.get("core_hit_count", 0),
+            "total_core_keywords": match_result.get("jd_core_count", 0),
+            "missing_keywords": match_result.get("missing_keywords", []),
+            "jd_preview": compact_preview(jd_text),
+            "resume_preview": compact_preview(resume_text),
+            "analysis_report": analysis_report,
+            "agent_trace_report": agent_trace_report,
+            "status": "待投递",
+            "notes": "由 scripts/validate_sample.py --save-history 生成的样例记录。",
+        }
+    )
+
+
+def compact_preview(text: str, limit: int = 500) -> str:
+    cleaned = " ".join(text.split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return f"{cleaned[:limit]}..."
 
 
 if __name__ == "__main__":

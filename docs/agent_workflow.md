@@ -10,6 +10,7 @@
 - 规则版实现稳定可复现，适合本地运行和项目答辩。
 - V3.0 已经新增 LangGraph Workflow，可以用 StateGraph 表达同一条求职投递流程。
 - V3.1 新增可选 LLM 增强模式，只增强表达类内容，不改变评分与关键词结果。
+- V3.2 新增本地投递记录，把用户确认后的分析结果保存为 Application Log。
 
 V2.2 起，项目新增 Document Parser Tool，先把上传的 TXT / PDF / DOCX 简历转换为纯文本，再交给 ResumeAgent 做能力关键词分析。这样工具调用和 Agent 推理边界更清楚，也方便后续升级为 LangGraph Tool 或 LLM Tool。
 
@@ -84,6 +85,19 @@ V3.1 起，ApplicationAgent 可以在规则版内容之外可选生成 `llm_enha
 
 V3.1 起，InterviewAgent 可以在规则版内容之外可选生成 `llm_enhanced_interview`。如果 LLM 未启用、缺少 API Key 或调用失败，系统会继续使用规则版问题和自我介绍。
 
+### ApplicationStore
+
+ApplicationStore 不属于评分 Workflow 节点，而是页面层在用户点击“保存本次分析到投递记录”后调用的本地持久化模块。它使用 Python 标准库 `sqlite3`，默认写入 `data/applications.db`，保存：
+
+- 公司名称、岗位名称、岗位类型。
+- Workflow 类型和 LLM 是否启用。
+- 综合匹配度、TF-IDF、核心能力覆盖率、匹配等级。
+- 核心命中数量、缺失关键词、JD/简历预览。
+- `analysis_report.md` 和 `agent_trace.md` 内容。
+- 投递状态和备注。
+
+它不会读取招聘网站，不会连接线上账号，也不会自动投递岗位。
+
 ## 3. JobApplicationWorkflow 执行流程
 
 `JobApplicationWorkflow.run(jd_text, resume_text, role_type)` 统一编排所有 Agent：
@@ -113,6 +127,8 @@ DocumentParserTool.parse_uploaded_file（可选）
 ```
 
 Streamlit 页面当前仍然主要使用 `match_result` 进行展示，因此新增文件解析不会改变原有页面主流程、评分结果和报告内容。如果用户上传简历文件，页面会优先使用 DocumentParserTool 提取出的文本；如果没有上传文件，则继续使用手动粘贴的简历文本。
+
+V3.2 的历史记录发生在 Workflow 返回之后：用户手动保存时，页面将 `match_result`、`agent_trace`、报告文本和手动填写的投递信息写入本地 SQLite。它不参与任何 Agent 节点执行，也不反向影响评分。
 
 ## 4. LangGraph Workflow 执行流程
 
@@ -179,12 +195,14 @@ V3.1 起，Application Agent 和 Interview Agent 的 trace 会补充 LLM 状态�
 
 因此，本项目不会自动批量投递岗位。它会输出匹配分析、缺口建议、投递话术和面试准备内容，用户可以基于这些结果决定是否修改简历、是否采用话术、是否投递。
 
+V3.2 的投递状态也是 human-in-the-loop 的一部分：系统只提供“待投递 / 已投递 / 已沟通 / 面试中 / 已结束”的本地记录能力，状态变更由用户手动确认。
+
 ## 7. Rule-based Workflow、LangGraph Workflow 与可选 LLM 增强的区别
 
 ### Rule-based Workflow
 
 - 不调用外部 API。
-- 不依赖 LangChain、LangGraph、RAG 或数据库，是默认稳定模式。
+- 不依赖 LangChain、LangGraph、RAG 或外部数据库服务，是默认稳定模式。
 - 使用本地规则、关键词体系、TF-IDF、文档解析工具和模板生成。
 - 输出稳定、可复现，适合项目展示和面试讲解。
 - Agent 更像是任务边界和工程结构的封装。
@@ -226,8 +244,23 @@ V3.1 起，Application Agent 和 Interview Agent 的 trace 会补充 LLM 状态�
 - 不编造不存在的经历、指标、证书、公司、学校或项目成果。
 - 只基于用户简历、JD 和规则版匹配结果改写。
 - 输出中文，适合实习求职场景。
-- 不接入 RAG、数据库或自动投递。
+- 不接入 RAG、外部数据库服务或自动投递。
 - 不修改综合匹配度、TF-IDF、核心能力覆盖率、匹配等级和关键词命中结果。
+
+### V3.2 本地 Application Log
+
+- 使用 `sqlite3` 而不是外部数据库，降低部署和演示成本。
+- 数据库不存在时自动创建，默认路径为 `data/applications.db`。
+- 数据库文件已被 `.gitignore` 排除，避免把个人投递记录提交到 GitHub。
+- 支持最近 20 条记录展示、状态更新、备注维护、删除记录和 Markdown 导出。
+- 历史记录只保存分析快照，不会改变后续分析结果，也不会影响 `validate_sample.py` 默认验收。
+
+### 为什么使用本地 sqlite3
+
+- Python 标准库自带，项目无需额外数据库服务。
+- 单人求职记录体量较小，SQLite 足够稳定、轻量、易备份。
+- 本地文件更适合隐私敏感的简历和投递记录。
+- 便于在面试中解释为 Agent Memory / Application Log 的最小可用雏形。
 
 ### 后续扩展计划
 
@@ -253,10 +286,11 @@ V2.4 起，项目新增 `scripts/validate_sample.py` 和 `tests/`。它们用于
 python scripts/validate_sample.py
 python scripts/validate_sample.py --workflow langgraph
 python scripts/validate_sample.py --llm
+python scripts/validate_sample.py --save-history
 python -m unittest discover -s tests
 ```
 
-默认命令验证 Rule-based Workflow，且显式关闭 LLM；`--workflow langgraph` 会验证 LangGraph Workflow，并检查关键分数、匹配等级和 `workflow_type=langgraph`。`--llm` 只用于尝试增强路径，不作为默认验收。
+默认命令验证 Rule-based Workflow，且显式关闭 LLM，也不会写入历史数据库；`--workflow langgraph` 会验证 LangGraph Workflow，并检查关键分数、匹配等级和 `workflow_type=langgraph`。`--llm` 只用于尝试增强路径，不作为默认验收；`--save-history` 只在显式传入时保存样例记录。
 
 当前 samples 基准：
 
@@ -284,5 +318,6 @@ Agent Trace 步数：至少 5
 3. 增加简历版本建议：根据不同岗位生成不同 bullet 组合。
 4. 增加 LangGraph checkpoint / persistence：保存每次节点执行结果和状态快照。
 5. 增加 interrupt 人工确认节点：在简历改写、投递话术和最终投递前加入确认步骤。
-6. 增加 LLM Provider 抽象：支持本地模型或外部模型，但保留规则版 fallback。
-7. 增加报告增强：导出 HTML 或更适合作品集展示的报告页面。
+6. 增加投递历史统计：按状态、岗位类型和匹配等级汇总求职进展。
+7. 增加 LLM Provider 抽象：支持本地模型或外部模型，但保留规则版 fallback。
+8. 增加报告增强：导出 HTML 或更适合作品集展示的报告页面。

@@ -6,6 +6,7 @@ env/
 
 # Python cache and bytecode
 __pycache__/
+**/__pycache__/
 *.pyc
 *.py[cod]
 *$py.class
@@ -25,5 +26,7 @@ desktop.ini
 # Generated reports
 analysis_report.md
 agent_trace.md
+data/applications.db
+data/*.db
 data/outputs/
 *.log

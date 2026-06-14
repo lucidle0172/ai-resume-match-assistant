@@ -4,11 +4,13 @@ from pathlib import Path
 
 import streamlit as st
 
+from core.history_report_builder import build_application_history_markdown
 from core.keyword_utils import DOMAIN_CATEGORIES, ROLE_OPTIONS, get_jieba_custom_words, keyword_table
 from core.report_builder import build_markdown_report
 from core.text_processing import setup_jieba
 from core.trace_builder import build_agent_trace_markdown
 from llm.llm_client import LLMClient
+from storage.application_store import APPLICATION_STATUSES, ApplicationStore
 from tools.document_parser_tool import DocumentParserTool
 from workflows.job_application_workflow import JobApplicationWorkflow
 from workflows.langgraph_workflow import LangGraphJobApplicationWorkflow, LangGraphUnavailableError
@@ -34,6 +36,12 @@ def init_session_state() -> None:
         st.session_state.jd_text = read_sample(JD_SAMPLE_PATH)
     if "resume_text" not in st.session_state:
         st.session_state.resume_text = read_sample(RESUME_SAMPLE_PATH)
+    if "latest_workflow_result" not in st.session_state:
+        st.session_state.latest_workflow_result = None
+    if "latest_jd_text" not in st.session_state:
+        st.session_state.latest_jd_text = ""
+    if "latest_resume_text" not in st.session_state:
+        st.session_state.latest_resume_text = ""
 
 
 def reset_to_samples() -> None:
@@ -90,6 +98,7 @@ def render_sidebar() -> None:
             "支持能力缺口分类和简历优化建议",
             "支持投递话术和面试自我介绍生成",
             "支持可选 LLM 表达增强，评分逻辑保持规则版",
+            "支持本地投递记录与分析历史",
             "支持 Markdown 分析报告下载",
             "适合作为 AI-assisted coding 求职项目展示",
         ]
@@ -97,7 +106,7 @@ def render_sidebar() -> None:
             st.markdown(f"- {highlight}")
 
 
-def render_inputs() -> tuple[str, str, str, str, bool, bool]:
+def render_inputs() -> tuple[str, str, str, str, bool, dict[str, str], bool]:
     st.subheader("输入材料")
     st.markdown(
         '<p class="section-note">建议保留 JD 中的职责、任职要求和技术栈；简历中重点放项目经历、技能和量化成果。</p>',
@@ -130,6 +139,7 @@ def render_inputs() -> tuple[str, str, str, str, bool, bool]:
         index=0,
         help="岗位类型会影响简历项目经历、打招呼语和自我介绍的表达风格。",
     )
+    application_metadata = render_application_record_inputs()
 
     left, right = st.columns(2, gap="large")
     with left:
@@ -160,7 +170,22 @@ def render_inputs() -> tuple[str, str, str, str, bool, bool]:
                 st.success(f"已成功解析简历文件，提取文本约 {len(parsed_resume_text)} 字。")
 
     analyze_clicked = st.button("开始分析", type="primary", use_container_width=True)
-    return workflow_mode, target_role, jd_text, resume_text, enable_llm_enhancement, analyze_clicked
+    return workflow_mode, target_role, jd_text, resume_text, enable_llm_enhancement, application_metadata, analyze_clicked
+
+
+def render_application_record_inputs() -> dict[str, str]:
+    with st.expander("投递记录信息（可选）", expanded=False):
+        st.caption("这些信息只用于本地 SQLite 投递记录，不影响匹配评分。")
+        company_name = st.text_input("公司名称", key="company_name", placeholder="例如：某某科技")
+        job_title = st.text_input("岗位名称", key="job_title", placeholder="例如：AI 产品实习生")
+        status = st.selectbox("当前投递状态", APPLICATION_STATUSES, index=0, key="application_status")
+        notes = st.text_area("备注", key="application_notes", height=80, placeholder="例如：待补充项目截图、HR 已沟通等")
+    return {
+        "company_name": company_name,
+        "job_title": job_title,
+        "status": status,
+        "notes": notes,
+    }
 
 
 def get_llm_config_warning() -> str | None:
@@ -466,7 +491,183 @@ def render_download_report(result: dict[str, object]) -> None:
     )
 
 
-def render_report(result: dict[str, object], workflow_result: dict[str, object] | None = None) -> None:
+def render_save_application_record(
+    result: dict[str, object],
+    workflow_result: dict[str, object] | None,
+    jd_text: str,
+    resume_text: str,
+    application_metadata: dict[str, str],
+) -> None:
+    if not workflow_result:
+        return
+
+    st.divider()
+    st.subheader("保存投递记录")
+    st.markdown(
+        '<p class="section-note">保存后会写入本地 SQLite 数据库，仅用于个人投递复盘，不会自动投递。</p>',
+        unsafe_allow_html=True,
+    )
+    company_name = application_metadata.get("company_name", "").strip() or "未填写公司"
+    job_title = application_metadata.get("job_title", "").strip() or "未填写岗位"
+    status = application_metadata.get("status", "待投递")
+    st.caption(f"待保存：{company_name}｜{job_title}｜状态：{status}")
+    if st.button("保存本次分析到投递记录", use_container_width=True):
+        try:
+            record_id = ApplicationStore().save_record(
+                build_application_record(result, workflow_result, jd_text, resume_text, application_metadata)
+            )
+        except Exception as exc:
+            st.error(f"保存投递记录失败：{exc}")
+        else:
+            st.success(f"已保存到本地投递记录，记录 ID：{record_id}")
+
+
+def build_application_record(
+    result: dict[str, object],
+    workflow_result: dict[str, object],
+    jd_text: str,
+    resume_text: str,
+    application_metadata: dict[str, str],
+) -> dict[str, object]:
+    llm_status = workflow_result.get("llm_status", {})
+    llm_enabled = bool(llm_status.get("enabled", False)) if isinstance(llm_status, dict) else False
+    return {
+        "company_name": application_metadata.get("company_name", ""),
+        "job_title": application_metadata.get("job_title", ""),
+        "role_type": result.get("target_role", ""),
+        "workflow_type": workflow_result.get("workflow_type", "rule_based"),
+        "llm_enabled": llm_enabled,
+        "score": result.get("score", 0.0),
+        "tfidf_score": result.get("tfidf_score", 0.0),
+        "core_coverage_score": result.get("core_coverage_score", 0.0),
+        "level": result.get("level", ""),
+        "matched_keywords_count": result.get("core_hit_count", 0),
+        "total_core_keywords": result.get("jd_core_count", 0),
+        "missing_keywords": result.get("missing_keywords", []),
+        "jd_preview": compact_preview(jd_text),
+        "resume_preview": compact_preview(resume_text),
+        "analysis_report": build_markdown_report(result),
+        "agent_trace_report": build_agent_trace_markdown(workflow_result),
+        "status": application_metadata.get("status", "待投递"),
+        "notes": application_metadata.get("notes", ""),
+    }
+
+
+def compact_preview(text: str, limit: int = 500) -> str:
+    cleaned = " ".join(text.split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return f"{cleaned[:limit]}..."
+
+
+def render_application_history() -> None:
+    with st.expander("历史投递记录 / Application History", expanded=False):
+        try:
+            store = ApplicationStore()
+            records = store.list_records(limit=20)
+        except Exception as exc:
+            st.error(f"读取历史投递记录失败：{exc}")
+            return
+
+        st.caption("最近 20 条本地记录。历史记录不会影响当前分析流程，也不会触发自动投递。")
+        history_markdown = build_application_history_markdown(records)
+        st.download_button(
+            label="下载 application_history.md",
+            data=history_markdown,
+            file_name="application_history.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+
+        if not records:
+            st.info("暂无历史投递记录。完成一次分析后，可以将结果保存到本地记录。")
+            return
+
+        st.dataframe(
+            format_history_rows(records),
+            hide_index=True,
+            use_container_width=True,
+        )
+
+        record_options = {format_record_label(record): int(record["id"]) for record in records}
+        selected_label = st.selectbox("选择记录", list(record_options.keys()), key="history_selected_record")
+        selected_record_id = record_options[selected_label]
+
+        update_col, delete_col = st.columns(2, gap="large")
+        with update_col:
+            st.markdown("#### 更新状态")
+            new_status = st.selectbox("新状态", APPLICATION_STATUSES, key="history_new_status")
+            new_notes = st.text_area(
+                "更新备注（留空则不覆盖原备注）",
+                key="history_new_notes",
+                height=90,
+            )
+            if st.button("更新状态", use_container_width=True):
+                try:
+                    updated = store.update_status(
+                        selected_record_id,
+                        new_status,
+                        notes=new_notes.strip() or None,
+                    )
+                except Exception as exc:
+                    st.error(f"更新投递状态失败：{exc}")
+                else:
+                    if updated:
+                        st.success("投递状态已更新。")
+                        st.rerun()
+                    else:
+                        st.warning("未找到对应记录，可能已被删除。")
+
+        with delete_col:
+            st.markdown("#### 删除记录")
+            st.warning("删除记录不可恢复，请确认后再操作。")
+            confirm_delete = st.checkbox("我确认删除所选记录", key="history_confirm_delete")
+            if st.button("删除记录", use_container_width=True, disabled=not confirm_delete):
+                try:
+                    deleted = store.delete_record(selected_record_id)
+                except Exception as exc:
+                    st.error(f"删除投递记录失败：{exc}")
+                else:
+                    if deleted:
+                        st.success("投递记录已删除。")
+                        st.rerun()
+                    else:
+                        st.warning("未找到对应记录，可能已被删除。")
+
+
+def format_history_rows(records: list[dict]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for record in records:
+        rows.append(
+            {
+                "时间": record.get("created_at", ""),
+                "公司": record.get("company_name") or "未填写公司",
+                "岗位": record.get("job_title") or "未填写岗位",
+                "匹配度": f"{float(record.get('score', 0.0)):.2f}",
+                "匹配等级": record.get("level", ""),
+                "状态": record.get("status", "待投递"),
+                "备注": record.get("notes", ""),
+            }
+        )
+    return rows
+
+
+def format_record_label(record: dict) -> str:
+    company_name = record.get("company_name") or "未填写公司"
+    job_title = record.get("job_title") or "未填写岗位"
+    score = f"{float(record.get('score', 0.0)):.2f}"
+    status = record.get("status", "待投递")
+    return f"#{record.get('id')}｜{company_name}｜{job_title}｜{score}｜{status}"
+
+
+def render_report(
+    result: dict[str, object],
+    workflow_result: dict[str, object] | None = None,
+    jd_text: str = "",
+    resume_text: str = "",
+    application_metadata: dict[str, str] | None = None,
+) -> None:
+    metadata = application_metadata or {}
     st.divider()
     render_metric_summary(result)
     render_llm_status(workflow_result)
@@ -486,6 +687,7 @@ def render_report(result: dict[str, object], workflow_result: dict[str, object] 
         st.divider()
         render_score_breakdown(result)
     render_download_report(result)
+    render_save_application_record(result, workflow_result, jd_text, resume_text, metadata)
 
 
 def format_workflow_label(workflow_type: object) -> str:
@@ -512,7 +714,15 @@ def main() -> None:
     init_session_state()
     render_sidebar()
 
-    workflow_mode, target_role, jd_text, resume_text, enable_llm_enhancement, analyze_clicked = render_inputs()
+    (
+        workflow_mode,
+        target_role,
+        jd_text,
+        resume_text,
+        enable_llm_enhancement,
+        application_metadata,
+        analyze_clicked,
+    ) = render_inputs()
     if analyze_clicked:
         if not jd_text.strip() or not resume_text.strip():
             st.warning("请先填写岗位 JD 和个人简历后再开始分析。")
@@ -541,9 +751,29 @@ def main() -> None:
                     st.info("请切换回 Rule-based Workflow 继续使用，或检查 langgraph 依赖与本地环境。")
                     return
                 raise
-        render_report(result, workflow_result)
+        st.session_state.latest_workflow_result = workflow_result
+        st.session_state.latest_jd_text = jd_text
+        st.session_state.latest_resume_text = resume_text
+        render_report(
+            result,
+            workflow_result,
+            jd_text=jd_text,
+            resume_text=resume_text,
+            application_metadata=application_metadata,
+        )
+    elif st.session_state.latest_workflow_result:
+        workflow_result = st.session_state.latest_workflow_result
+        result = workflow_result["match_result"]
+        render_report(
+            result,
+            workflow_result,
+            jd_text=st.session_state.latest_jd_text,
+            resume_text=st.session_state.latest_resume_text,
+            application_metadata=application_metadata,
+        )
     else:
         st.info("点击“开始分析”后，将生成综合匹配度、能力缺口分类、简历建议、预测面试问题和可下载 Markdown 报告。")
+    render_application_history()
 
 
 if __name__ == "__main__":
