@@ -86,6 +86,12 @@ ai-resume-match-assistant/
 │  └─ job_application_workflow.py
 ├─ docs/
 │  └─ agent_workflow.md
+├─ scripts/
+│  └─ validate_sample.py
+├─ tests/
+│  ├─ test_workflow.py
+│  ├─ test_document_parser_tool.py
+│  └─ test_trace_builder.py
 ├─ samples/
 │  ├─ jd_ai_engineer.txt
 │  └─ resume_sample.txt
@@ -124,6 +130,31 @@ pip install -r requirements.txt
 
 ```bash
 streamlit run app.py
+```
+
+## 测试与验收
+
+运行样例验收脚本，确认 samples 中的 JD / 简历可以稳定产出当前基准结果：
+
+```bash
+python scripts/validate_sample.py
+```
+
+脚本会校验综合匹配度、TF-IDF 文本相似度、核心能力覆盖率、匹配等级、Agent Trace 步数，以及 `analysis_report.md` 和 `agent_trace.md` 是否可构造。
+
+运行基础单元测试：
+
+```bash
+python -m unittest discover -s tests
+```
+
+当前 samples 基准：
+
+```text
+综合匹配度：49.20
+TF-IDF 文本相似度：31.93
+核心能力覆盖率：60.71
+匹配等级：中等匹配
 ```
 
 ## 示例截图
@@ -170,6 +201,7 @@ streamlit run app.py
 - V2.1 增强 Agent 工作流展示和 README 项目包装：更新 README、补充 Agent 工作流文档，并在页面展示 Agent 执行过程。
 - V2.2 新增文档解析工具：支持 TXT / PDF / DOCX 简历上传，并将解析后的文本交给 ResumeAgent 继续分析。
 - V2.3 增强 Human-in-the-loop 与 Agent Trace：新增 Agent 执行轨迹展示、`agent_trace.md` 导出和人工确认机制说明。
+- V2.4 新增样例验收脚本和基础测试：覆盖样例匹配评分、Agent Workflow、Document Parser Tool 和 Agent Trace Markdown 构造，提升项目可复现性与工程可靠性。
 
 ## 简历描述
 
