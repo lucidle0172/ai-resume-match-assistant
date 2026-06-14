@@ -2,13 +2,13 @@
 
 ## 1. 项目一句话介绍
 
-AI Resume Match & Application Agent 是一个面向实习求职场景的规则版 AI Agent 系统，支持简历文件解析、JD 分析、岗位匹配评估、求职材料生成、面试准备和 Agent 执行轨迹导出。
+AI Resume Match & Application Agent 是一个面向实习求职场景的 AI Agent 工作流系统，支持 Rule-based Workflow 和 LangGraph Workflow 两种模式，覆盖简历文件解析、JD 分析、岗位匹配评估、求职材料生成、面试准备和 Agent 执行轨迹导出。
 
 ## 2. 为什么做这个项目
 
 实习求职时，候选人经常遇到三个问题：看不清 JD 的核心要求、不知道简历和岗位差距在哪里、临投递前缺少可直接使用的项目 bullet 和面试准备材料。这个项目把这些动作做成一个本地可运行的工具，让用户能用一份 JD 和一份简历快速得到匹配分析、能力缺口、投递话术和面试问题。
 
-对实习项目展示来说，它也能体现完整的软件工程闭环：文本处理、评分算法、Agent 工作流、文件解析、可解释 Trace、测试验收和文档沉淀。
+对实习项目展示来说，它也能体现完整的软件工程闭环：文本处理、评分算法、Agent 工作流、LangGraph 状态图编排、文件解析、可解释 Trace、测试验收和文档沉淀。
 
 ## 3. 为什么采用 Agent 工作流
 
@@ -20,7 +20,7 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的规则�
 4. 生成投递材料。
 5. 准备面试问题。
 
-因此我把系统拆成多个规则版 Agent 节点。这样每个节点的输入输出更清楚，后续也可以单独替换为 LLM Agent 或迁移到 LangGraph，而不需要推翻整个项目。
+因此我把系统拆成多个规则版 Agent 节点，并在 V3.0 用 LangGraph StateGraph 做了一层可选编排。这样每个节点的输入输出更清楚，后续也可以单独替换为 LLM Agent，而不需要推翻整个项目。
 
 ## 4. 每个 Agent 节点的职责
 
@@ -29,7 +29,8 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的规则�
 - Match Agent：复用核心评分逻辑，输出 TF-IDF 文本相似度、核心能力覆盖率、综合匹配度、匹配等级和能力缺口。
 - Application Agent：整理简历优化建议、项目经历 bullet、BOSS 直聘打招呼语和正式投递备注。
 - Interview Agent：整理预测面试问题、60 秒自我介绍和项目讲解要点。
-- JobApplicationWorkflow：统一编排上述 Agent，返回完整 workflow_result。
+- JobApplicationWorkflow：规则版线性编排上述 Agent，返回完整 workflow_result。
+- LangGraphJobApplicationWorkflow：使用 StateGraph 将上述 Agent 编排为状态图，返回结构尽量与规则版一致，并额外标记 `workflow_type=langgraph`。
 
 ## 5. Document Parser Tool 的作用
 
@@ -41,7 +42,7 @@ Document Parser Tool 负责把上传的 TXT / PDF / DOCX 简历解析成纯文�
 - PDF：使用 PyMuPDF / fitz 提取页面文本。
 - DOCX：使用 python-docx 提取段落和表格文本。
 
-这样设计可以把“工具调用”和“Agent 分析”分开，后续迁移到 LangGraph 时也可以把它注册为独立 Tool 节点。
+这样设计可以把“工具调用”和“Agent 分析”分开；V3.0 暂时只把五个 Agent 编排进 LangGraph，后续可以再把 Document Parser Tool 注册为独立 Tool 节点。
 
 ## 6. Human-in-the-loop 的设计原因
 
@@ -66,15 +67,15 @@ Trace 不保存完整简历或完整 JD，避免内容过长，也减少隐私�
 
 ## 8. 规则版 Agent 与 LLM Agent / LangGraph Agent 的区别
 
-当前是规则版 Agent：
+当前有两种 Workflow：
 
-- 不调用外部 API。
-- 不依赖 LangChain、LangGraph、RAG 或数据库。
-- 使用本地规则、关键词体系、TF-IDF、模板生成和工具类。
-- 优点是稳定、可复现、方便测试和讲解。
-- 缺点是语义理解和生成自然度有限。
+- Rule-based Workflow：不依赖 LangGraph，是默认稳定模式。
+- LangGraph Workflow：依赖 `langgraph`，用 StateGraph 编排同一批 Agent。
+- 两种模式都不调用外部 API，也不接入 LangChain Agent、RAG 或数据库。
+- 两种模式都使用本地规则、关键词体系、TF-IDF、模板生成和工具类。
+- 优点是稳定、可复现、方便测试和讲解；缺点是语义理解和生成自然度有限。
 
-如果升级为 LLM Agent，可以让简历解析、JD 拆解、话术生成和面试问答更自然。如果升级为 LangGraph，可以把当前线性 workflow 转成状态图，支持节点级状态追踪、失败重试、人工确认节点和多轮任务。
+V3.0 先升级 LangGraph 编排，不接 LLM，是为了验证状态图边界并保持样例结果可复现。后续如果升级为 LLM Agent，可以让简历解析、JD 拆解、话术生成和面试问答更自然。
 
 ## 9. 项目不足
 
@@ -86,8 +87,8 @@ Trace 不保存完整简历或完整 JD，避免内容过长，也减少隐私�
 
 ## 10. 后续优化方向
 
+- 扩展 LangGraph checkpoint、interrupt、persistence 和人工确认节点。
 - 接入本地或外部 LLM Provider，但保留规则版 fallback。
-- 使用 LangGraph 编排 Agent 状态流和人工确认节点。
 - 增加 RAG 知识库，用于岗位知识、面试题和项目表达增强。
 - 增加多岗位横向对比和投递优先级排序。
 - 增加投递记录、简历版本管理和后续跟进提醒。
@@ -97,7 +98,7 @@ Trace 不保存完整简历或完整 JD，避免内容过长，也减少隐私�
 
 ### Q1：为什么不用大模型，为什么还叫 Agent？
 
-回答思路：这个版本重点是工程结构和任务编排，不是追求模型能力。Agent 的核心在于把复杂任务拆成有输入输出边界的节点，并通过 Workflow 编排。当前是规则版 Agent，后续可以把节点替换成 LLM Agent。
+回答思路：这个版本重点是工程结构和任务编排，不是追求模型能力。Agent 的核心在于把复杂任务拆成有输入输出边界的节点，并通过 Rule-based Workflow 或 LangGraph Workflow 编排。当前节点内部仍是规则版逻辑，后续可以把单个节点替换成 LLM Agent。
 
 ### Q2：匹配分数是怎么计算的？
 
@@ -105,7 +106,7 @@ Trace 不保存完整简历或完整 JD，避免内容过长，也减少隐私�
 
 ### Q3：Agent Trace 有什么意义？
 
-回答思路：Trace 让用户看到每个 Agent 做了什么，比如识别了多少关键词、最终评分是多少、生成了多少材料。它提升可解释性，也为后续迁移 LangGraph 的节点状态追踪做铺垫。
+回答思路：Trace 让用户看到每个 Agent 做了什么，比如识别了多少关键词、最终评分是多少、生成了多少材料。它提升可解释性；在 LangGraph 模式下，Trace 也对应状态图里每个节点的执行摘要。
 
 ### Q4：为什么不做自动投递？
 
@@ -113,8 +114,12 @@ Trace 不保存完整简历或完整 JD，避免内容过长，也减少隐私�
 
 ### Q5：如何保证后续修改不破坏分数？
 
-回答思路：V2.4 增加了 `scripts/validate_sample.py` 和 unittest，固定 samples 的基准分数，验证 workflow 返回结构、文档解析和 Trace 构造。除非主动修改评分规则，否则测试失败就说明行为被破坏。
+回答思路：V2.4 增加了 `scripts/validate_sample.py` 和 unittest，V3.0 又给脚本增加了 `--workflow langgraph`，固定 samples 的基准分数并验证两种 Workflow 的关键输出一致。除非主动修改评分规则，否则测试失败就说明行为被破坏。
 
-### Q6：如果升级 LangGraph，你会怎么改？
+### Q6：V3.0 是怎么引入 LangGraph 的？
 
-回答思路：我会把 Document Parser Tool、Resume Agent、JD Agent、Match Agent、Application Agent、Interview Agent 都映射为图节点，把 `agent_trace` 迁移为节点状态或事件日志，并加入人工确认节点，例如确认投递话术、确认简历 bullet、确认是否导出最终材料。
+回答思路：我没有改原来的 `JobApplicationWorkflow`，而是新增 `LangGraphJobApplicationWorkflow`。它定义 `JobApplicationState`，把 Resume、JD、Match、Application、Interview 五个 Agent 映射成 StateGraph 节点，边是 `START -> resume -> jd -> match -> application -> interview -> END`。节点内部复用原有 Agent，所以分数和材料输出保持一致；如果 langgraph 不可用，页面仍可切回 Rule-based Workflow。
+
+### Q7：为什么 V3.0 不直接接 LLM？
+
+回答思路：V3.0 的目标是升级编排层，不是改变模型能力。外部 LLM 会引入 API key、网络、费用和输出随机性，不利于本地复现和验收。先保证 LangGraph 状态图和规则版输出一致，后续再在 ApplicationAgent 或 InterviewAgent 里做 LLM 材料生成增强，会更稳。

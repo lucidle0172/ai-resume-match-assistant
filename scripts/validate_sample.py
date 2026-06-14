@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from core.report_builder import build_markdown_report
 from core.text_processing import setup_jieba
 from core.trace_builder import build_agent_trace_markdown
 from workflows.job_application_workflow import JobApplicationWorkflow
+from workflows.langgraph_workflow import LangGraphJobApplicationWorkflow, LangGraphUnavailableError
 
 
 EXPECTED_SCORE = 49.2
@@ -24,15 +26,20 @@ TOLERANCE = 0.01
 
 
 def main() -> int:
+    args = parse_args()
+    workflow_name = normalize_workflow_name(args.workflow)
+
     try:
         jd_text = (ROOT_DIR / "samples" / "jd_ai_engineer.txt").read_text(encoding="utf-8")
         resume_text = (ROOT_DIR / "samples" / "resume_sample.txt").read_text(encoding="utf-8")
         setup_jieba(get_jieba_custom_words())
-        workflow_result = JobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+        workflow_result = run_selected_workflow(workflow_name, jd_text, resume_text)
         match_result = workflow_result["match_result"]
         analysis_report = build_markdown_report(match_result)
         agent_trace_report = build_agent_trace_markdown(workflow_result)
 
+        print(f"Workflow 模式: {workflow_name}")
+        print(f"workflow_type: {workflow_result.get('workflow_type', 'rule_based')}")
         print(f"综合匹配度: {match_result['score']:.2f}")
         print(f"TF-IDF 文本相似度: {match_result['tfidf_score']:.2f}")
         print(f"核心能力覆盖率: {match_result['core_coverage_score']:.2f}")
@@ -53,6 +60,11 @@ def main() -> int:
         if not agent_trace_report.strip():
             raise AssertionError("agent_trace.md 构造结果为空。")
 
+        if workflow_name == "langgraph":
+            if workflow_result.get("workflow_type") != "langgraph":
+                raise AssertionError("LangGraph 模式应返回 workflow_type=langgraph。")
+            assert_consistent_with_rule_based(jd_text, resume_text, match_result)
+
     except Exception as exc:
         print(f"Sample validation failed: {exc}", file=sys.stderr)
         return 1
@@ -61,9 +73,68 @@ def main() -> int:
     return 0
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Validate sample workflow outputs.")
+    parser.add_argument(
+        "--workflow",
+        choices=["rule", "rule-based", "langgraph"],
+        default="rule",
+        help="Workflow to validate. Default: rule.",
+    )
+    return parser.parse_args()
+
+
+def normalize_workflow_name(workflow: str) -> str:
+    if workflow in {"rule", "rule-based"}:
+        return "rule-based"
+    return workflow
+
+
+def run_selected_workflow(workflow_name: str, jd_text: str, resume_text: str) -> dict[str, object]:
+    if workflow_name == "langgraph":
+        try:
+            return LangGraphJobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+        except LangGraphUnavailableError as exc:
+            raise RuntimeError(
+                "LangGraph Workflow 暂不可用。请先运行 pip install -r requirements.txt，"
+                "或使用默认规则版验证：python scripts/validate_sample.py。"
+            ) from exc
+    return JobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+
+
 def assert_close(actual: float, expected: float, label: str) -> None:
     if abs(actual - expected) > TOLERANCE:
         raise AssertionError(f"{label} expected≈{expected}, actual={actual}")
+
+
+def assert_consistent_with_rule_based(
+    jd_text: str,
+    resume_text: str,
+    langgraph_match_result: dict[str, object],
+) -> None:
+    rule_based_result = JobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+    rule_based_match_result = rule_based_result["match_result"]
+
+    assert_close(
+        float(langgraph_match_result["score"]),
+        float(rule_based_match_result["score"]),
+        "LangGraph 综合匹配度与规则版一致性",
+    )
+    assert_close(
+        float(langgraph_match_result["tfidf_score"]),
+        float(rule_based_match_result["tfidf_score"]),
+        "LangGraph TF-IDF 与规则版一致性",
+    )
+    assert_close(
+        float(langgraph_match_result["core_coverage_score"]),
+        float(rule_based_match_result["core_coverage_score"]),
+        "LangGraph 核心能力覆盖率与规则版一致性",
+    )
+    if langgraph_match_result["level"] != rule_based_match_result["level"]:
+        raise AssertionError(
+            "LangGraph 匹配等级与规则版不一致："
+            f"langgraph={langgraph_match_result['level']!r}, rule_based={rule_based_match_result['level']!r}"
+        )
 
 
 if __name__ == "__main__":

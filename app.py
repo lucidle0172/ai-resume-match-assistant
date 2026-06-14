@@ -10,9 +10,13 @@ from core.text_processing import setup_jieba
 from core.trace_builder import build_agent_trace_markdown
 from tools.document_parser_tool import DocumentParserTool
 from workflows.job_application_workflow import JobApplicationWorkflow
+from workflows.langgraph_workflow import LangGraphJobApplicationWorkflow, LangGraphUnavailableError
 
 
 APP_TITLE = "AI Resume Match Assistant｜AI 简历岗位匹配助手"
+RULE_BASED_WORKFLOW = "Rule-based Workflow"
+LANGGRAPH_WORKFLOW = "LangGraph Workflow"
+WORKFLOW_MODE_OPTIONS = [RULE_BASED_WORKFLOW, LANGGRAPH_WORKFLOW]
 SAMPLE_DIR = Path(__file__).parent / "samples"
 JD_SAMPLE_PATH = SAMPLE_DIR / "jd_ai_engineer.txt"
 RESUME_SAMPLE_PATH = SAMPLE_DIR / "resume_sample.txt"
@@ -91,13 +95,21 @@ def render_sidebar() -> None:
             st.markdown(f"- {highlight}")
 
 
-def render_inputs() -> tuple[str, str, str, bool]:
+def render_inputs() -> tuple[str, str, str, str, bool]:
     st.subheader("输入材料")
     st.markdown(
         '<p class="section-note">建议保留 JD 中的职责、任职要求和技术栈；简历中重点放项目经历、技能和量化成果。</p>',
         unsafe_allow_html=True,
     )
     st.caption("Human-in-the-loop：Agent 负责解析、分析和生成建议，简历修改、投递内容和最终投递行为仍由用户确认。")
+
+    workflow_mode = st.radio(
+        "Workflow 模式",
+        WORKFLOW_MODE_OPTIONS,
+        index=0,
+        horizontal=True,
+        help="默认使用稳定的规则版 Workflow；LangGraph Workflow 使用 StateGraph 编排同一批规则版 Agent。",
+    )
 
     target_role = st.selectbox(
         "目标岗位类型",
@@ -135,7 +147,7 @@ def render_inputs() -> tuple[str, str, str, bool]:
                 st.success(f"已成功解析简历文件，提取文本约 {len(parsed_resume_text)} 字。")
 
     analyze_clicked = st.button("开始分析", type="primary", use_container_width=True)
-    return target_role, jd_text, resume_text, analyze_clicked
+    return workflow_mode, target_role, jd_text, resume_text, analyze_clicked
 
 
 def render_metric_summary(result: dict[str, object]) -> None:
@@ -168,8 +180,10 @@ def render_agent_workflow_status(workflow_result: dict[str, object] | None) -> N
         return
 
     agent_trace = workflow_result.get("agent_trace", [])
+    workflow_label = format_workflow_label(workflow_result.get("workflow_type", "rule_based"))
 
     with st.expander("Agent 工作流执行过程", expanded=False):
+        st.caption(f"当前工作流：{workflow_label}")
         if agent_trace:
             for trace_item in agent_trace:
                 status = trace_item.get("status", "unknown")
@@ -184,7 +198,9 @@ def render_agent_trace(workflow_result: dict[str, object] | None) -> None:
         return
 
     agent_trace = workflow_result.get("agent_trace", [])
+    workflow_label = format_workflow_label(workflow_result.get("workflow_type", "rule_based"))
     with st.expander("Agent 执行轨迹 / Agent Trace", expanded=False):
+        st.caption(f"当前工作流：{workflow_label}")
         st.caption("Trace 仅记录每个 Agent 的输入摘要、输出摘要和关键数字，不保存完整简历或完整 JD。")
         if not agent_trace:
             st.info("暂无 Agent Trace。")
@@ -351,13 +367,25 @@ def render_report(result: dict[str, object], workflow_result: dict[str, object] 
     render_download_report(result)
 
 
+def format_workflow_label(workflow_type: object) -> str:
+    if str(workflow_type) == "langgraph":
+        return LANGGRAPH_WORKFLOW
+    return RULE_BASED_WORKFLOW
+
+
+def run_workflow(workflow_mode: str, jd_text: str, resume_text: str, target_role: str) -> dict[str, object]:
+    if workflow_mode == LANGGRAPH_WORKFLOW:
+        return LangGraphJobApplicationWorkflow().run(jd_text, resume_text, target_role)
+    return JobApplicationWorkflow().run(jd_text, resume_text, target_role)
+
+
 def main() -> None:
     setup_jieba(get_jieba_custom_words())
     render_header()
     init_session_state()
     render_sidebar()
 
-    target_role, jd_text, resume_text, analyze_clicked = render_inputs()
+    workflow_mode, target_role, jd_text, resume_text, analyze_clicked = render_inputs()
     if analyze_clicked:
         if not jd_text.strip() or not resume_text.strip():
             st.warning("请先填写岗位 JD 和个人简历后再开始分析。")
@@ -365,11 +393,21 @@ def main() -> None:
 
         with st.spinner("正在分析关键词、综合匹配度、能力缺口和优化建议..."):
             try:
-                workflow_result = JobApplicationWorkflow().run(jd_text, resume_text, target_role)
+                workflow_result = run_workflow(workflow_mode, jd_text, resume_text, target_role)
                 result = workflow_result["match_result"]
+            except LangGraphUnavailableError as exc:
+                st.error(str(exc))
+                st.info("你可以先切换回 Rule-based Workflow 继续使用；安装 langgraph 后再尝试 LangGraph Workflow。")
+                return
             except ValueError as exc:
                 st.warning(str(exc))
                 return
+            except Exception as exc:
+                if workflow_mode == LANGGRAPH_WORKFLOW:
+                    st.error(f"LangGraph Workflow 运行失败：{exc}")
+                    st.info("请切换回 Rule-based Workflow 继续使用，或检查 langgraph 依赖与本地环境。")
+                    return
+                raise
         render_report(result, workflow_result)
     else:
         st.info("点击“开始分析”后，将生成综合匹配度、能力缺口分类、简历建议、预测面试问题和可下载 Markdown 报告。")

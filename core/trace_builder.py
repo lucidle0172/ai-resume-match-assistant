@@ -5,6 +5,8 @@ def build_agent_trace_markdown(workflow_result: dict[str, object]) -> str:
     match_result = workflow_result.get("match_result", {})
     agent_trace = workflow_result.get("agent_trace", [])
     role_type = str(match_result.get("target_role", "未指定岗位类型")) if isinstance(match_result, dict) else "未指定岗位类型"
+    workflow_type = str(workflow_result.get("workflow_type", "rule_based"))
+    workflow_label = "LangGraph Workflow" if workflow_type == "langgraph" else "Rule-based Workflow"
 
     lines = [
         "# AI Resume Match & Application Agent Trace",
@@ -13,6 +15,7 @@ def build_agent_trace_markdown(workflow_result: dict[str, object]) -> str:
         "",
         "- 项目名称：AI Resume Match & Application Agent｜AI 求职投递智能体系统",
         f"- 本次分析岗位类型：{role_type}",
+        f"- 当前工作流：{workflow_label}",
         "",
         "## 2. Agent 执行流程",
         "",

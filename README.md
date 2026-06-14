@@ -4,11 +4,11 @@
 
 AI Resume Match & Application Agent 是一个面向实习求职场景的本地 Streamlit 应用，也是一个规则版 AI Agent 工作流项目。系统将求职投递准备流程拆解为多个 Agent 节点，依次完成简历文件解析、岗位 JD 分析、匹配度评估、求职材料生成和面试准备。
 
-项目当前不调用外部大模型 API，不接入 LangGraph、LangChain、RAG 或数据库，核心逻辑基于规则、关键词体系、TF-IDF 文本相似度和岗位核心能力覆盖率实现。它适合作为 AI-assisted coding 求职项目、GitHub 作品集和简历项目经历展示。
+项目当前不调用外部大模型 API，不接入 LangChain Agent、RAG 或数据库；V3.0 新增可选 LangGraph Workflow，但核心评分、关键词体系、匹配结果和报告生成仍完全复用本地规则、TF-IDF 文本相似度和岗位核心能力覆盖率。它适合作为 AI-assisted coding 求职项目、GitHub 作品集和简历项目经历展示。
 
 ## 项目亮点
 
-- 规则版 Agent Workflow：将求职准备流程拆成 Resume Agent、JD Agent、Match Agent、Application Agent 和 Interview Agent，结构清晰，后续可迁移到 LLM / LangGraph。
+- 双 Workflow 模式：默认保留 Rule-based Workflow，同时新增 LangGraph Workflow，将 Resume Agent、JD Agent、Match Agent、Application Agent 和 Interview Agent 编排为 StateGraph。
 - 本地可运行：不依赖外部 API，不需要数据库，适合课堂演示、GitHub 展示和面试现场讲解。
 - 可解释评分：综合匹配度由 TF-IDF 文本相似度和岗位核心能力覆盖率组成，保留明确公式和关键词命中结果。
 - 文档解析工具层：支持 TXT / PDF / DOCX 简历上传，同时保留手动粘贴文本方式。
@@ -18,7 +18,7 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的本地 S
 
 ## 当前版本说明
 
-当前版本是规则版 AI Agent Workflow，本地运行，不依赖外部 LLM API、LangChain、LangGraph、RAG 或数据库。项目重点展示 Agent 化任务拆分、可解释评分、文档解析、human-in-the-loop、Agent Trace 和工程化验收能力。
+当前 V3.0 版本支持 Rule-based Workflow 和 LangGraph Workflow 两种模式。本地运行，不依赖外部 LLM API、LangChain Agent、RAG 或数据库。项目重点展示 Agent 化任务拆分、可解释评分、文档解析、human-in-the-loop、Agent Trace、LangGraph 状态图编排和工程化验收能力。
 
 ## 核心功能
 
@@ -35,11 +35,13 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的本地 S
 
 ## Agent 工作流
 
-当前版本采用规则版 Agent 工作流，先把求职任务拆成稳定节点，再由 `JobApplicationWorkflow` 统一编排。
+当前版本默认采用规则版 Agent 工作流，由 `JobApplicationWorkflow` 统一编排；也可以在页面中切换到 `LangGraphJobApplicationWorkflow`，使用 LangGraph `StateGraph` 按相同顺序执行同一批 Agent。
 
 ```mermaid
 flowchart LR
-    T[Document Parser Tool<br/>TXT / PDF / DOCX] --> A[Resume Agent<br/>简历解析]
+    T[Document Parser Tool<br/>TXT / PDF / DOCX] --> W{Workflow 模式}
+    W -->|Rule-based| A[Resume Agent<br/>简历解析]
+    W -->|LangGraph StateGraph| A
     A --> B[JD Agent<br/>岗位分析]
     B --> C[Match Agent<br/>匹配评估]
     C --> D[Application Agent<br/>求职材料生成]
@@ -63,12 +65,13 @@ flowchart LR
 
 - Python
 - Streamlit
+- LangGraph
 - scikit-learn
 - jieba
 - pandas
 - numpy
 
-当前实现是规则版 Agent 工作流：所有结果由本地规则、关键词体系和传统文本相似度算法生成。后续可以在不推翻当前结构的前提下扩展 LangGraph / LLM / RAG，把现有 Agent 节点替换或增强为 LLM Agent。
+当前实现包含规则版 Agent 工作流和 LangGraph 状态图工作流：所有结果仍由本地规则、关键词体系和传统文本相似度算法生成。后续可以在不推翻当前结构的前提下扩展 LangGraph persistence、interrupt、human-in-the-loop checkpoint、LLM Tool Calling 或 RAG，把现有 Agent 节点替换或增强为 LLM Agent。
 
 ## 项目结构
 
@@ -97,7 +100,8 @@ ai-resume-match-assistant/
 │  └─ document_parser_tool.py
 ├─ workflows/
 │  ├─ __init__.py
-│  └─ job_application_workflow.py
+│  ├─ job_application_workflow.py
+│  └─ langgraph_workflow.py
 ├─ docs/
 │  ├─ agent_workflow.md
 │  ├─ interview_notes.md
@@ -107,6 +111,7 @@ ai-resume-match-assistant/
 │  └─ validate_sample.py
 ├─ tests/
 │  ├─ test_workflow.py
+│  ├─ test_langgraph_workflow.py
 │  ├─ test_document_parser_tool.py
 │  └─ test_trace_builder.py
 ├─ samples/
@@ -154,10 +159,11 @@ streamlit run app.py
 1. 启动应用：`streamlit run app.py`。
 2. 在左侧输入岗位 JD，或点击侧边栏“加载示例文本”使用 samples。
 3. 在右侧粘贴简历文本，或上传 TXT / PDF / DOCX 简历文件。
-4. 选择目标岗位类型，例如 AI 提效工程师实习、AI BP 实习或 AI 算法工程师实习。
-5. 点击“开始分析”，查看匹配概览、Agent 工作流执行过程和 Agent Trace。
-6. 查看求职材料生成、能力缺口与优化建议、预测面试问题和详细关键词分析。
-7. 下载 `analysis_report.md` 和 `agent_trace.md` 作为投递前复盘材料。
+4. 选择 Workflow 模式，默认使用 Rule-based Workflow；如已安装 langgraph，可切换 LangGraph Workflow。
+5. 选择目标岗位类型，例如 AI 提效工程师实习、AI BP 实习或 AI 算法工程师实习。
+6. 点击“开始分析”，查看匹配概览、Agent 工作流执行过程和 Agent Trace。
+7. 查看求职材料生成、能力缺口与优化建议、预测面试问题和详细关键词分析。
+8. 下载 `analysis_report.md` 和 `agent_trace.md` 作为投递前复盘材料。
 
 ## 测试与验收
 
@@ -165,9 +171,10 @@ streamlit run app.py
 
 ```bash
 python scripts/validate_sample.py
+python scripts/validate_sample.py --workflow langgraph
 ```
 
-脚本会校验综合匹配度、TF-IDF 文本相似度、核心能力覆盖率、匹配等级、Agent Trace 步数，以及 `analysis_report.md` 和 `agent_trace.md` 是否可构造。
+默认命令验证 Rule-based Workflow；`--workflow langgraph` 验证 LangGraph Workflow，并对照规则版关键分数与匹配等级是否一致。脚本会校验综合匹配度、TF-IDF 文本相似度、核心能力覆盖率、匹配等级、Agent Trace 步数，以及 `analysis_report.md` 和 `agent_trace.md` 是否可构造。
 
 运行基础单元测试：
 
@@ -230,12 +237,13 @@ TF-IDF 文本相似度：31.93
 - V2.3 增强 Human-in-the-loop 与 Agent Trace：新增 Agent 执行轨迹展示、`agent_trace.md` 导出和人工确认机制说明。
 - V2.4 新增样例验收脚本和基础测试：覆盖样例匹配评分、Agent Workflow、Document Parser Tool 和 Agent Trace Markdown 构造，提升项目可复现性与工程可靠性。
 - V2.5 完成项目最终展示包装：完善 `.gitignore`、补充面试讲解文档、项目总结文档和简历项目描述，增强 GitHub 与求职展示可读性。
+- V3.0 新增 LangGraph Workflow：使用 StateGraph 编排 Resume Agent、JD Agent、Match Agent、Application Agent、Interview Agent，保留 Rule-based Workflow fallback，并通过样例脚本验证两种 Workflow 关键输出一致。
 
 ## 简历描述
 
 AI 求职投递智能体系统
 
-基于 Python、Streamlit 和规则版 Agent 工作流构建面向实习求职场景的智能分析系统，支持 TXT / PDF / DOCX 简历解析，并将求职投递流程拆解为简历解析、JD 分析、匹配评估、材料生成和面试准备等多个 Agent 节点，实现岗位匹配度评估、能力缺口分析、投递话术生成、面试问题预测、Agent 执行轨迹展示与人工确认机制，提升岗位投递与求职准备效率。
+基于 Python、Streamlit、规则版 Agent 工作流和 LangGraph StateGraph 构建面向实习求职场景的智能分析系统，支持 TXT / PDF / DOCX 简历解析，并将求职投递流程拆解为简历解析、JD 分析、匹配评估、材料生成和面试准备等多个 Agent 节点，实现岗位匹配度评估、能力缺口分析、投递话术生成、面试问题预测、Agent 执行轨迹展示与人工确认机制，提升岗位投递与求职准备效率。
 
 更完整的简历版本见 [docs/resume_bullets.md](docs/resume_bullets.md)，包含偏 AI 提效工程师和偏 AI BP / AI 产品运营两个写法。
 
@@ -244,7 +252,7 @@ AI 求职投递智能体系统
 - 增强 PDF / Word 简历解析质量，补充表格、项目块和教育经历结构化提取。
 - 支持多岗位横向对比和历史分析记录。
 - 增加自定义行业词典和停用词配置。
+- 扩展 LangGraph persistence、interrupt、human-in-the-loop checkpoint 和失败恢复能力。
 - 将现有规则版 Agent 节点升级为可插拔 LLM Agent。
-- 使用 LangGraph 编排多节点状态流和可观测执行过程。
 - 引入 RAG 或本地知识库，用于岗位知识、项目经验和面试问题增强。
 - 增加岗位投递记录、简历版本管理和后续跟进提醒。
