@@ -2,11 +2,14 @@
 .venv/
 venv/
 env/
+.env
 
 # Python cache and bytecode
 __pycache__/
+*.pyc
 *.py[cod]
 *$py.class
+.pytest_cache/
 
 # PyCharm / JetBrains
 .idea/
@@ -21,3 +24,6 @@ desktop.ini
 
 # Generated reports
 analysis_report.md
+agent_trace.md
+data/outputs/
+*.log

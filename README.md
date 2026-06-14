@@ -6,6 +6,20 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的本地 S
 
 项目当前不调用外部大模型 API，不接入 LangGraph、LangChain、RAG 或数据库，核心逻辑基于规则、关键词体系、TF-IDF 文本相似度和岗位核心能力覆盖率实现。它适合作为 AI-assisted coding 求职项目、GitHub 作品集和简历项目经历展示。
 
+## 项目亮点
+
+- 规则版 Agent Workflow：将求职准备流程拆成 Resume Agent、JD Agent、Match Agent、Application Agent 和 Interview Agent，结构清晰，后续可迁移到 LLM / LangGraph。
+- 本地可运行：不依赖外部 API，不需要数据库，适合课堂演示、GitHub 展示和面试现场讲解。
+- 可解释评分：综合匹配度由 TF-IDF 文本相似度和岗位核心能力覆盖率组成，保留明确公式和关键词命中结果。
+- 文档解析工具层：支持 TXT / PDF / DOCX 简历上传，同时保留手动粘贴文本方式。
+- Human-in-the-loop：系统辅助分析和生成建议，用户保留简历修改、投递话术和最终投递行为的确认权。
+- Agent Trace：展示每个 Agent 节点的输入摘要、输出摘要和关键数字，并支持导出 `agent_trace.md`。
+- 工程化验收：提供样例验收脚本和 unittest 测试，保证核心评分和报告导出可复现。
+
+## 当前版本说明
+
+当前版本是规则版 AI Agent Workflow，本地运行，不依赖外部 LLM API、LangChain、LangGraph、RAG 或数据库。项目重点展示 Agent 化任务拆分、可解释评分、文档解析、human-in-the-loop、Agent Trace 和工程化验收能力。
+
 ## 核心功能
 
 - 简历与岗位 JD 匹配分析：支持输入目标岗位 JD 和个人简历文本。
@@ -85,7 +99,10 @@ ai-resume-match-assistant/
 │  ├─ __init__.py
 │  └─ job_application_workflow.py
 ├─ docs/
-│  └─ agent_workflow.md
+│  ├─ agent_workflow.md
+│  ├─ interview_notes.md
+│  ├─ project_summary.md
+│  └─ resume_bullets.md
 ├─ scripts/
 │  └─ validate_sample.py
 ├─ tests/
@@ -131,6 +148,16 @@ pip install -r requirements.txt
 ```bash
 streamlit run app.py
 ```
+
+## Demo 使用流程
+
+1. 启动应用：`streamlit run app.py`。
+2. 在左侧输入岗位 JD，或点击侧边栏“加载示例文本”使用 samples。
+3. 在右侧粘贴简历文本，或上传 TXT / PDF / DOCX 简历文件。
+4. 选择目标岗位类型，例如 AI 提效工程师实习、AI BP 实习或 AI 算法工程师实习。
+5. 点击“开始分析”，查看匹配概览、Agent 工作流执行过程和 Agent Trace。
+6. 查看求职材料生成、能力缺口与优化建议、预测面试问题和详细关键词分析。
+7. 下载 `analysis_report.md` 和 `agent_trace.md` 作为投递前复盘材料。
 
 ## 测试与验收
 
@@ -202,12 +229,15 @@ TF-IDF 文本相似度：31.93
 - V2.2 新增文档解析工具：支持 TXT / PDF / DOCX 简历上传，并将解析后的文本交给 ResumeAgent 继续分析。
 - V2.3 增强 Human-in-the-loop 与 Agent Trace：新增 Agent 执行轨迹展示、`agent_trace.md` 导出和人工确认机制说明。
 - V2.4 新增样例验收脚本和基础测试：覆盖样例匹配评分、Agent Workflow、Document Parser Tool 和 Agent Trace Markdown 构造，提升项目可复现性与工程可靠性。
+- V2.5 完成项目最终展示包装：完善 `.gitignore`、补充面试讲解文档、项目总结文档和简历项目描述，增强 GitHub 与求职展示可读性。
 
 ## 简历描述
 
 AI 求职投递智能体系统
 
 基于 Python、Streamlit 和规则版 Agent 工作流构建面向实习求职场景的智能分析系统，支持 TXT / PDF / DOCX 简历解析，并将求职投递流程拆解为简历解析、JD 分析、匹配评估、材料生成和面试准备等多个 Agent 节点，实现岗位匹配度评估、能力缺口分析、投递话术生成、面试问题预测、Agent 执行轨迹展示与人工确认机制，提升岗位投递与求职准备效率。
+
+更完整的简历版本见 [docs/resume_bullets.md](docs/resume_bullets.md)，包含偏 AI 提效工程师和偏 AI BP / AI 产品运营两个写法。
 
 ## 后续扩展方向
 
@@ -217,3 +247,4 @@ AI 求职投递智能体系统
 - 将现有规则版 Agent 节点升级为可插拔 LLM Agent。
 - 使用 LangGraph 编排多节点状态流和可观测执行过程。
 - 引入 RAG 或本地知识库，用于岗位知识、项目经验和面试问题增强。
+- 增加岗位投递记录、简历版本管理和后续跟进提醒。
