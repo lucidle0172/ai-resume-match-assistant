@@ -5,7 +5,12 @@ from core.text_processing import tokenize_text
 
 
 class ResumeAgent:
-    """Prepare resume text for downstream rule-based agents."""
+    """Prepare resume text for downstream rule-based agents.
+
+    The text can come from manual input or from DocumentParserTool parsing TXT,
+    PDF, or DOCX resume files. File parsing stays in the tool layer; this agent
+    only handles normalized resume text.
+    """
 
     def parse_resume(self, resume_text: str) -> dict[str, object]:
         tokens = tokenize_text(resume_text)

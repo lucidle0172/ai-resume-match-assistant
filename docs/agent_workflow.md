@@ -1,0 +1,184 @@
+# Agent 工作流说明
+
+## 1. 为什么采用 Agent 工作流
+
+实习求职准备不是单一步骤，而是一条从岗位理解到材料输出的连续流程。一个候选人通常需要先读懂 JD，再判断自己的简历匹配程度，接着补齐简历表达、准备投递话术，最后准备面试追问。
+
+本项目采用 Agent 工作流，是为了把这条流程拆成职责清晰、可独立升级的节点：
+
+- 每个 Agent 负责一个明确任务，方便解释和展示。
+- 规则版实现稳定可复现，适合本地运行和项目答辩。
+- 后续可以逐步把单个 Agent 替换为 LLM Agent，而不需要重写整个应用。
+- Workflow 层统一编排执行顺序，方便未来迁移到 LangGraph 等图式工作流框架。
+
+V2.2 起，项目新增 Document Parser Tool，先把上传的 TXT / PDF / DOCX 简历转换为纯文本，再交给 ResumeAgent 做能力关键词分析。这样工具调用和 Agent 推理边界更清楚，也方便后续升级为 LangGraph Tool 或 LLM Tool。
+
+## 2. 各 Agent 职责
+
+### DocumentParserTool
+
+输入上传的简历文件，输出纯文本：
+
+- TXT：优先按 UTF-8 解码，失败后兼容 GBK。
+- PDF：使用 PyMuPDF / fitz 提取页面文本。
+- DOCX：使用 python-docx 提取段落和表格文本。
+- 解析失败时返回清晰错误信息，由 Streamlit 页面捕获并提示用户改用手动粘贴文本。
+
+DocumentParserTool 不负责关键词分析，也不改变评分规则；它只做文件到文本的转换。
+
+### ResumeAgent
+
+输入个人简历文本，输出简历侧结构化信息：
+
+- 原始简历文本。
+- 分词结果。
+- 简历中命中的领域能力关键词。
+- 能力关键词数量。
+- 能力类别统计。
+
+ResumeAgent 接收的是纯文本，这段文本可以来自手动粘贴，也可以来自 DocumentParserTool 的解析结果。文件解析留在 `tools/` 层，ResumeAgent 只关注简历文本理解。
+
+### JDAgent
+
+输入岗位 JD 和岗位类型，输出岗位侧结构化信息：
+
+- 原始 JD 文本。
+- 当前岗位类型。
+- 岗位要求关键词。
+- 岗位能力关键词数量。
+- 能力类别统计。
+
+### MatchAgent
+
+输入 JD、简历和岗位类型，复用 `core.scoring.analyze_resume_match`，输出完整匹配分析结果：
+
+- 综合匹配度。
+- TF-IDF 文本相似度。
+- 核心能力覆盖率。
+- 匹配等级。
+- 岗位关键词和简历关键词。
+- 能力缺口分类。
+- 简历优化建议、投递材料和面试问题的基础结果。
+
+MatchAgent 保持现有评分规则不变，是当前项目结果稳定性的核心。
+
+### ApplicationAgent
+
+输入 MatchAgent 的结果，整理求职投递材料：
+
+- 简历优化建议。
+- 简历项目经历 bullet。
+- BOSS 直聘打招呼语。
+- 正式投递备注。
+- 可复用的 application note。
+
+### InterviewAgent
+
+输入 MatchAgent 的结果，整理面试准备内容：
+
+- 预测面试问题。
+- 60 秒自我介绍。
+- 项目讲解要点。
+
+## 3. JobApplicationWorkflow 执行流程
+
+`JobApplicationWorkflow.run(jd_text, resume_text, role_type)` 统一编排所有 Agent：
+
+```text
+DocumentParserTool.parse_uploaded_file（可选）
+-> ResumeAgent.parse_resume
+-> JDAgent.analyze_jd
+-> MatchAgent.evaluate_match
+-> ApplicationAgent.generate_application_materials
+-> InterviewAgent.generate_interview_preparation
+```
+
+最终返回统一结果字典：
+
+```python
+{
+    "resume_profile": ...,
+    "jd_profile": ...,
+    "match_result": ...,
+    "application_materials": ...,
+    "interview_preparation": ...,
+}
+```
+
+Streamlit 页面当前仍然主要使用 `match_result` 进行展示，因此新增文件解析不会改变原有页面主流程、评分结果和报告内容。如果用户上传简历文件，页面会优先使用 DocumentParserTool 提取出的文本；如果没有上传文件，则继续使用手动粘贴的简历文本。
+
+## 4. Agent Trace 字段设计
+
+V2.3 起，`JobApplicationWorkflow.run(...)` 会额外返回 `agent_trace`。它用于展示每个 Agent 节点做了什么，也用于导出 `agent_trace.md`。
+
+每条 trace 采用统一结构：
+
+```python
+{
+    "step": "Resume Agent",
+    "status": "completed",
+    "input_summary": "...",
+    "output_summary": "...",
+    "details": {...},
+}
+```
+
+字段含义：
+
+- `step`：Agent 节点名称。
+- `status`：执行状态，当前主要是 `completed`，后续可扩展 `failed`。
+- `input_summary`：输入摘要，不保存完整简历全文或完整 JD 全文。
+- `output_summary`：输出摘要，说明该节点完成了什么。
+- `details`：少量结构化数字，例如关键词数量、匹配分数、生成材料数量。
+
+Trace 的目标是提升可解释性，而不是替代完整分析报告。完整匹配结果仍保存在 `match_result`，Markdown 分析报告仍由 `analysis_report.md` 导出。
+
+## 5. Human-in-the-loop 设计
+
+当前系统采用 human-in-the-loop 方式：Agent 负责解析、分析和生成建议，用户保留对简历修改、投递内容和最终投递行为的确认权。
+
+这样设计有三个原因：
+
+1. 求职材料涉及个人经历和真实性，最终表述必须由用户确认。
+2. 投递动作影响候选人与公司的真实互动，不适合在当前阶段自动批量执行。
+3. 规则版 Agent 的价值是辅助判断和提效，而不是替用户做不可逆决策。
+
+因此，本项目不会自动批量投递岗位。它会输出匹配分析、缺口建议、投递话术和面试准备内容，用户可以基于这些结果决定是否修改简历、是否采用话术、是否投递。
+
+## 6. 规则版 Agent 与后续 LLM / LangGraph Agent 的区别
+
+### 当前规则版 Agent
+
+- 不调用外部 API。
+- 不依赖 LangChain、LangGraph、RAG 或数据库。
+- 使用本地规则、关键词体系、TF-IDF、文档解析工具和模板生成。
+- 输出稳定、可复现，适合项目展示和面试讲解。
+- Agent 更像是任务边界和工程结构的封装。
+
+当前工具调用是普通 Python 类调用：Streamlit 上传文件后调用 DocumentParserTool，得到文本后再进入 JobApplicationWorkflow。它不是 LangGraph Tool，也不会让 LLM 自主选择工具。
+
+### 后续 LLM Agent
+
+- 可以为 ResumeAgent 增加更细粒度的简历结构化解析，例如教育经历、项目经历、技能栈和成果指标抽取。
+- 可以为 JDAgent 增加 JD 语义解析、硬技能 / 软技能 / 加分项拆解。
+- 可以为 ApplicationAgent 增加更自然的简历改写和求职邮件生成。
+- 可以为 InterviewAgent 增加基于简历项目的追问和 STAR 回答生成。
+
+### 后续 LangGraph Agent
+
+- 可以把当前线性流程升级为状态图。
+- 每个 Agent 节点可以拥有独立输入、输出、状态和失败重试策略。
+- Document Parser Tool 可以注册为图中的工具节点，由 ResumeAgent 或入口节点调用。
+- 当前 `agent_trace` 可以迁移为 LangGraph 的节点状态、事件日志或检查点摘要。
+- 可以加入人工确认节点，例如“确认是否采用这版投递话术”。
+- 可以扩展多轮任务，例如多岗位对比、简历版本管理和投递计划生成。
+
+## 7. 后续扩展计划
+
+1. 增强文件解析：提升 PDF、DOCX 表格和复杂排版简历的解析质量。
+2. 增加岗位对比：同时分析多个 JD，输出优先投递顺序。
+3. 增加简历版本建议：根据不同岗位生成不同 bullet 组合。
+4. 增加 LLM Provider 抽象：支持本地模型或外部模型，但保留规则版 fallback。
+5. 增加 LangGraph 工作流：把当前 `JobApplicationWorkflow` 映射为可视化状态图，并把 `agent_trace` 迁移为节点状态追踪。
+6. 增加人工确认节点：在简历改写、投递话术和最终投递前加入确认步骤。
+7. 增加报告增强：导出 HTML 或更适合作品集展示的报告页面。

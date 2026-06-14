@@ -1,24 +1,49 @@
-# AI Resume Match Assistant｜AI 简历岗位匹配助手
+# AI Resume Match & Application Agent｜AI 求职投递智能体系统
 
 ## 项目简介
 
-AI Resume Match Assistant 是一个面向实习求职场景的本地 Streamlit 应用。它支持输入岗位 JD 和个人简历，自动完成匹配度分析、岗位核心能力覆盖率计算、能力缺口分类，并基于规则模板生成简历项目经历、投递打招呼语、60 秒面试自我介绍和 Markdown 分析报告。
+AI Resume Match & Application Agent 是一个面向实习求职场景的本地 Streamlit 应用，也是一个规则版 AI Agent 工作流项目。系统将求职投递准备流程拆解为多个 Agent 节点，依次完成简历文件解析、岗位 JD 分析、匹配度评估、求职材料生成和面试准备。
 
-项目全程本地运行，不调用外部大模型 API，适合作为 AI-assisted coding 求职项目、GitHub 作品集和简历项目经历展示。
+项目当前不调用外部大模型 API，不接入 LangGraph、LangChain、RAG 或数据库，核心逻辑基于规则、关键词体系、TF-IDF 文本相似度和岗位核心能力覆盖率实现。它适合作为 AI-assisted coding 求职项目、GitHub 作品集和简历项目经历展示。
 
-## 功能特性
+## 核心功能
 
-- JD 与简历文本输入分析。
-- 目标岗位类型选择：AI 提效工程师、AI BP、AI 算法、数据分析、产品运营、通用实习岗位。
-- TF-IDF 文本相似度计算。
-- 岗位核心能力覆盖率计算。
-- 综合匹配度评分与高 / 中 / 低匹配等级判断。
-- 岗位关键词 Top 20 与简历关键词 Top 20。
-- 能力缺口分类与简历优化建议。
-- 针对岗位的简历项目经历 bullet 生成。
-- BOSS 直聘简洁版与正式投递版打招呼语生成。
-- 60 秒面试自我介绍草稿生成。
-- Markdown 格式 `analysis_report.md` 下载。
+- 简历与岗位 JD 匹配分析：支持输入目标岗位 JD 和个人简历文本。
+- 简历文件上传解析：支持上传 TXT / PDF / DOCX 简历，也保留手动粘贴文本方式。
+- Agent 化任务拆分：通过 Resume Agent、JD Agent、Match Agent、Application Agent 和 Interview Agent 编排求职准备流程。
+- 匹配度评分与能力缺口识别：计算 TF-IDF 文本相似度、岗位核心能力覆盖率和综合匹配度。
+- 关键词分析：展示岗位关键词 Top 20、简历关键词 Top 20 和领域关键词命中情况。
+- 求职材料生成：生成简历项目经历 bullet、BOSS 直聘打招呼语、正式投递备注和简历优化建议。
+- 面试问题预测：根据 JD 核心关键词生成预测面试问题和 60 秒自我介绍草稿。
+- Agent Trace 可解释执行轨迹：展示每个 Agent 的输入摘要、输出摘要和关键数字，并支持导出 `agent_trace.md`。
+- Human-in-the-loop 设计：Agent 辅助分析和生成建议，用户保留简历修改、投递内容和最终投递行为的确认权。
+- Markdown 报告导出：下载包含匹配度、关键词、能力缺口、求职材料和面试问题的 `analysis_report.md`。
+
+## Agent 工作流
+
+当前版本采用规则版 Agent 工作流，先把求职任务拆成稳定节点，再由 `JobApplicationWorkflow` 统一编排。
+
+```mermaid
+flowchart LR
+    T[Document Parser Tool<br/>TXT / PDF / DOCX] --> A[Resume Agent<br/>简历解析]
+    A --> B[JD Agent<br/>岗位分析]
+    B --> C[Match Agent<br/>匹配评估]
+    C --> D[Application Agent<br/>求职材料生成]
+    D --> E[Interview Agent<br/>面试准备]
+    E --> F[Report Output<br/>报告输出]
+```
+
+各 Agent 职责：
+
+- Document Parser Tool：将上传的 TXT / PDF / DOCX 简历解析为纯文本。
+- Resume Agent：接收手动粘贴文本或 Document Parser Tool 输出的文本，提取分词结果和简历能力关键词。
+- JD Agent：分析岗位 JD，提取岗位要求关键词和能力类别统计。
+- Match Agent：复用核心评分逻辑，生成匹配分数、能力缺口和关键词结果。
+- Application Agent：整理简历优化建议、项目经历 bullet 和投递话术。
+- Interview Agent：整理预测面试问题、自我介绍和项目讲解要点。
+- Report Output：将分析结果构造成可下载 Markdown 报告。
+
+系统采用 human-in-the-loop 方式，不做自动批量投递。Agent 负责解析、分析和生成建议，用户负责确认简历修改、投递话术和最终投递行为。
 
 ## 技术栈
 
@@ -29,15 +54,45 @@ AI Resume Match Assistant 是一个面向实习求职场景的本地 Streamlit �
 - pandas
 - numpy
 
-## 项目截图
+当前实现是规则版 Agent 工作流：所有结果由本地规则、关键词体系和传统文本相似度算法生成。后续可以在不推翻当前结构的前提下扩展 LangGraph / LLM / RAG，把现有 Agent 节点替换或增强为 LLM Agent。
 
-应用首页展示 JD / 简历输入、分析概览和求职材料生成结果。
+## 项目结构
 
-![项目概览](assets/screenshot_overview.png)
-
-报告页展示能力缺口、优化建议、投递话术和详细分析结果。
-
-![报告与能力缺口](assets/screenshot_report.png)
+```text
+ai-resume-match-assistant/
+├─ app.py
+├─ requirements.txt
+├─ README.md
+├─ core/
+│  ├─ __init__.py
+│  ├─ text_processing.py
+│  ├─ keyword_utils.py
+│  ├─ scoring.py
+│  ├─ material_generator.py
+│  ├─ report_builder.py
+│  └─ trace_builder.py
+├─ agents/
+│  ├─ __init__.py
+│  ├─ resume_agent.py
+│  ├─ jd_agent.py
+│  ├─ match_agent.py
+│  ├─ application_agent.py
+│  └─ interview_agent.py
+├─ tools/
+│  ├─ __init__.py
+│  └─ document_parser_tool.py
+├─ workflows/
+│  ├─ __init__.py
+│  └─ job_application_workflow.py
+├─ docs/
+│  └─ agent_workflow.md
+├─ samples/
+│  ├─ jd_ai_engineer.txt
+│  └─ resume_sample.txt
+└─ assets/
+   ├─ screenshot_overview.png
+   └─ screenshot_report.png
+```
 
 ## 快速开始
 
@@ -71,7 +126,17 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## 项目原理
+## 示例截图
+
+应用首页展示 JD / 简历输入、分析概览和求职材料生成结果。
+
+![项目概览](assets/screenshot_overview.png)
+
+报告页展示能力缺口、优化建议、投递话术和详细分析结果。
+
+![报告与能力缺口](assets/screenshot_report.png)
+
+## 评分原理
 
 ### TF-IDF 文本相似度
 
@@ -79,60 +144,44 @@ streamlit run app.py
 
 ### 岗位核心能力覆盖率
 
-项目维护了领域关键词白名单，包括编程与工具、AI 与算法、业务与产品、工程实践等类别。系统会分别识别 JD 与简历中出现的核心能力词，并计算：
+项目维护领域关键词白名单，包括编程与工具、AI 与算法、业务与产品、工程实践等类别。系统会分别识别 JD 与简历中出现的核心能力词，并计算：
 
 ```text
 核心能力覆盖率 = 简历命中的 JD 核心关键词数量 / JD 核心关键词数量
 ```
 
-### 综合匹配度计算
+### 综合匹配度
 
-为了避免单纯 TF-IDF 被泛词干扰，V1.2 起使用综合评分：
+当前版本保持原有评分规则不变：
 
 ```text
 最终综合匹配度 = 0.6 * 核心能力覆盖率 + 0.4 * TF-IDF 文本相似度
 ```
 
-### 规则模板生成求职材料
-
-项目不调用外部大模型 API，而是根据岗位类型、JD 关键词、简历关键词、缺失关键词和匹配等级，通过规则模板生成：
-
-- 简历项目经历 bullet
-- 投递平台打招呼语
-- 60 秒面试自我介绍
-- 简历优化建议
-- 预测面试问题
-
-## 版本迭代记录
+## 版本记录
 
 - V1.0 最小可用版本：实现 JD / 简历输入、TF-IDF 相似度、关键词提取和基础建议生成。
 - V1.1 报告下载与能力缺口分类：新增进度条、匹配解释、能力缺口分类和 Markdown 报告下载。
 - V1.2 关键词质量与综合评分优化：新增停用词、领域关键词白名单、同义词归一化和核心能力覆盖率评分。
 - V1.3 求职材料生成：新增岗位类型选择、简历项目经历 bullet、打招呼语和 60 秒自我介绍。
 - V1.4 展示优化与 README 整理：重排页面结构，将详细关键词分析折叠展示，并整理 GitHub 展示版 README。
+- V1.5 核心逻辑模块化重构：将文本处理、关键词、评分、材料生成和报告构造拆分到 `core/`。
+- V2.0 新增规则版 Agent 工作流：新增 ResumeAgent、JDAgent、MatchAgent、ApplicationAgent、InterviewAgent 和 JobApplicationWorkflow。
+- V2.1 增强 Agent 工作流展示和 README 项目包装：更新 README、补充 Agent 工作流文档，并在页面展示 Agent 执行过程。
+- V2.2 新增文档解析工具：支持 TXT / PDF / DOCX 简历上传，并将解析后的文本交给 ResumeAgent 继续分析。
+- V2.3 增强 Human-in-the-loop 与 Agent Trace：新增 Agent 执行轨迹展示、`agent_trace.md` 导出和人工确认机制说明。
 
-## AI-assisted coding 工作流
+## 简历描述
 
-1. 需求拆解：将“求职辅助”拆成匹配分析、能力缺口、简历建议、投递话术和面试表达。
-2. Prompt 生成代码：明确技术栈、页面结构、规则逻辑和文件要求，生成可运行的 Streamlit 原型。
-3. 本地运行验证：使用示例 JD / 简历验证核心流程，检查匹配度、关键词、报告下载是否正常。
-4. 根据结果迭代功能：从 V1.0 到 V1.4 逐步增强评分逻辑、关键词质量、求职材料生成和展示效果。
-5. 人工检查输出质量：人工审查算法逻辑、停用词、缺口分类和生成文案，避免夸张表达和无意义关键词。
+AI 求职投递智能体系统
 
-## 简历项目描述示例
+基于 Python、Streamlit 和规则版 Agent 工作流构建面向实习求职场景的智能分析系统，支持 TXT / PDF / DOCX 简历解析，并将求职投递流程拆解为简历解析、JD 分析、匹配评估、材料生成和面试准备等多个 Agent 节点，实现岗位匹配度评估、能力缺口分析、投递话术生成、面试问题预测、Agent 执行轨迹展示与人工确认机制，提升岗位投递与求职准备效率。
 
-AI Resume Match Assistant｜AI 简历岗位匹配助手
+## 后续扩展方向
 
-- 基于 Python、Streamlit、jieba 和 scikit-learn 构建实习求职辅助工具，支持 JD / 简历输入、关键词提取、综合匹配度评分和 Markdown 报告下载。
-- 设计 TF-IDF 文本相似度 + 岗位核心能力覆盖率的综合评分逻辑，并维护停用词、领域关键词白名单和同义词归一化规则，提升中文求职场景下的结果可解释性。
-- 基于岗位类型、JD 关键词、简历关键词和能力缺口，通过规则模板生成简历项目经历 bullet、投递打招呼语、60 秒面试自我介绍和预测面试问题。
-- 采用 AI-assisted coding 工作流完成需求拆解、代码生成、本地验证和 V1.0-V1.4 功能迭代，沉淀可复用的实习求职提效工具原型。
-
-## 后续优化方向
-
-- 增加 PDF / Word 简历解析能力。
+- 增强 PDF / Word 简历解析质量，补充表格、项目块和教育经历结构化提取。
 - 支持多岗位横向对比和历史分析记录。
 - 增加自定义行业词典和停用词配置。
-- 增加截图导出或 HTML 报告导出。
-- 根据不同岗位方向扩展更多求职材料模板。
-- 可选接入本地大模型，在不依赖外部 API 的前提下生成更自然的改写版本。
+- 将现有规则版 Agent 节点升级为可插拔 LLM Agent。
+- 使用 LangGraph 编排多节点状态流和可观测执行过程。
+- 引入 RAG 或本地知识库，用于岗位知识、项目经验和面试问题增强。
