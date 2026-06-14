@@ -6,8 +6,8 @@ import streamlit as st
 
 from core.keyword_utils import DOMAIN_CATEGORIES, ROLE_OPTIONS, get_jieba_custom_words, keyword_table
 from core.report_builder import build_markdown_report
-from core.scoring import analyze_resume_match
 from core.text_processing import setup_jieba
+from workflows.job_application_workflow import JobApplicationWorkflow
 
 
 APP_TITLE = "AI Resume Match Assistant｜AI 简历岗位匹配助手"
@@ -290,7 +290,8 @@ def main() -> None:
 
         with st.spinner("正在分析关键词、综合匹配度、能力缺口和优化建议..."):
             try:
-                result = analyze_resume_match(jd_text, resume_text, target_role)
+                workflow_result = JobApplicationWorkflow().run(jd_text, resume_text, target_role)
+                result = workflow_result["match_result"]
             except ValueError as exc:
                 st.warning(str(exc))
                 return
