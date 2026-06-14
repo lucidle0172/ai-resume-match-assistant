@@ -7,6 +7,7 @@ from agents.interview_agent import InterviewAgent
 from agents.jd_agent import JDAgent
 from agents.match_agent import MatchAgent
 from agents.resume_agent import ResumeAgent
+from llm.llm_client import LLMClient
 
 try:
     from langgraph.graph import END, START, StateGraph
@@ -35,6 +36,7 @@ class JobApplicationState(TypedDict, total=False):
     match_result: dict[str, object]
     application_materials: dict[str, object]
     interview_preparation: dict[str, object]
+    llm_status: dict[str, object]
     agent_trace: list[dict[str, object]]
     workflow_type: str
 
@@ -49,6 +51,8 @@ class LangGraphJobApplicationWorkflow:
         match_agent: MatchAgent | None = None,
         application_agent: ApplicationAgent | None = None,
         interview_agent: InterviewAgent | None = None,
+        llm_client: LLMClient | None = None,
+        llm_enabled: bool | None = None,
     ) -> None:
         if StateGraph is None:
             raise LangGraphUnavailableError(
@@ -56,11 +60,12 @@ class LangGraphJobApplicationWorkflow:
                 "或在页面中切换回 Rule-based Workflow。"
             ) from LANGGRAPH_IMPORT_ERROR
 
+        self.llm_client = llm_client or LLMClient.from_env(enabled_override=llm_enabled)
         self.resume_agent = resume_agent or ResumeAgent()
         self.jd_agent = jd_agent or JDAgent()
         self.match_agent = match_agent or MatchAgent()
-        self.application_agent = application_agent or ApplicationAgent()
-        self.interview_agent = interview_agent or InterviewAgent()
+        self.application_agent = application_agent or ApplicationAgent(llm_client=self.llm_client)
+        self.interview_agent = interview_agent or InterviewAgent(llm_client=self.llm_client)
         self.graph = self._build_graph()
 
     def _build_graph(self):
@@ -85,6 +90,11 @@ class LangGraphJobApplicationWorkflow:
             "resume_text": resume_text,
             "role_type": role_type,
             "agent_trace": [],
+            "llm_status": {
+                "enabled": self.llm_client.enabled,
+                "application_agent": "disabled",
+                "interview_agent": "disabled",
+            },
             "workflow_type": "langgraph",
         }
         final_state = self.graph.invoke(initial_state)
@@ -95,6 +105,7 @@ class LangGraphJobApplicationWorkflow:
             "match_result": final_state.get("match_result", {}),
             "application_materials": final_state.get("application_materials", {}),
             "interview_preparation": final_state.get("interview_preparation", {}),
+            "llm_status": final_state.get("llm_status", {}),
             "agent_trace": final_state.get("agent_trace", []),
             "workflow_type": "langgraph",
         }
@@ -177,20 +188,24 @@ class LangGraphJobApplicationWorkflow:
             state["resume_text"],
             state["role_type"],
         )
+        application_llm_status = str(application_materials.get("llm_status", "disabled"))
+        llm_status = self._merge_llm_status(state, application_agent=application_llm_status)
         trace_item = {
             "step": "Application Agent",
             "status": "completed",
             "input_summary": "接收匹配结果、能力缺口和岗位类型，用于整理投递材料。",
-            "output_summary": "完成求职材料生成，包括简历建议、项目 bullet 和投递话术。",
+            "output_summary": f"规则版求职材料生成完成，LLM 增强 {application_llm_status}。",
             "details": {
                 "suggestion_count": len(application_materials.get("suggestions", [])),
                 "rewrite_suggestion_count": len(application_materials.get("rewrite_suggestions", [])),
                 "project_bullet_count": len(application_materials.get("project_experience_bullets", [])),
                 "greeting_message_count": len(application_materials.get("greeting_messages", {})),
+                "llm_status": application_llm_status,
             },
         }
         return {
             "application_materials": application_materials,
+            "llm_status": llm_status,
             "agent_trace": self._append_trace(state, trace_item),
         }
 
@@ -202,22 +217,40 @@ class LangGraphJobApplicationWorkflow:
             state["resume_text"],
             state["role_type"],
         )
+        interview_llm_status = str(interview_preparation.get("llm_status", "disabled"))
+        llm_status = self._merge_llm_status(state, interview_agent=interview_llm_status)
         trace_item = {
             "step": "Interview Agent",
             "status": "completed",
             "input_summary": "接收匹配结果和生成材料，用于准备面试表达。",
-            "output_summary": "完成面试准备内容生成，包括预测问题、自我介绍和项目讲解要点。",
+            "output_summary": f"规则版面试准备完成，LLM 增强 {interview_llm_status}。",
             "details": {
                 "question_count": len(interview_preparation.get("questions", [])),
                 "self_intro_length": len(str(interview_preparation.get("self_intro", ""))),
                 "project_talking_point_count": len(interview_preparation.get("project_talking_points", [])),
+                "llm_status": interview_llm_status,
             },
         }
         return {
             "interview_preparation": interview_preparation,
+            "llm_status": llm_status,
             "agent_trace": self._append_trace(state, trace_item),
             "workflow_type": "langgraph",
         }
+
+    def _merge_llm_status(
+        self,
+        state: JobApplicationState,
+        **updates: object,
+    ) -> dict[str, object]:
+        current = {
+            "enabled": self.llm_client.enabled,
+            "application_agent": "disabled",
+            "interview_agent": "disabled",
+        }
+        current.update(state.get("llm_status", {}))
+        current.update(updates)
+        return current
 
     def _append_trace(
         self,

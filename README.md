@@ -4,12 +4,13 @@
 
 AI Resume Match & Application Agent 是一个面向实习求职场景的本地 Streamlit 应用，也是一个规则版 AI Agent 工作流项目。系统将求职投递准备流程拆解为多个 Agent 节点，依次完成简历文件解析、岗位 JD 分析、匹配度评估、求职材料生成和面试准备。
 
-项目当前不调用外部大模型 API，不接入 LangChain Agent、RAG 或数据库；V3.0 新增可选 LangGraph Workflow，但核心评分、关键词体系、匹配结果和报告生成仍完全复用本地规则、TF-IDF 文本相似度和岗位核心能力覆盖率。它适合作为 AI-assisted coding 求职项目、GitHub 作品集和简历项目经历展示。
+V3.1 新增可选 LLM 增强模式，但默认关闭。LLM 只用于增强简历优化建议、打招呼语、求职邮件、自我介绍和面试问答等表达类内容，不参与匹配度评分，不改变 TF-IDF、岗位核心能力覆盖率、匹配等级或关键词命中结果。没有 API Key 时，系统会自动回退到规则版内容；项目仍不接入 RAG、数据库或自动投递。
 
 ## 项目亮点
 
 - 双 Workflow 模式：默认保留 Rule-based Workflow，同时新增 LangGraph Workflow，将 Resume Agent、JD Agent、Match Agent、Application Agent 和 Interview Agent 编排为 StateGraph。
-- 本地可运行：不依赖外部 API，不需要数据库，适合课堂演示、GitHub 展示和面试现场讲解。
+- 默认本地可运行：LLM 增强默认关闭，不依赖外部 API，不需要数据库，适合课堂演示、GitHub 展示和面试现场讲解。
+- 可选 LLM 表达增强：开启后只增强求职材料和面试准备，失败时自动回退规则版。
 - 可解释评分：综合匹配度由 TF-IDF 文本相似度和岗位核心能力覆盖率组成，保留明确公式和关键词命中结果。
 - 文档解析工具层：支持 TXT / PDF / DOCX 简历上传，同时保留手动粘贴文本方式。
 - Human-in-the-loop：系统辅助分析和生成建议，用户保留简历修改、投递话术和最终投递行为的确认权。
@@ -18,7 +19,7 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的本地 S
 
 ## 当前版本说明
 
-当前 V3.0 版本支持 Rule-based Workflow 和 LangGraph Workflow 两种模式。本地运行，不依赖外部 LLM API、LangChain Agent、RAG 或数据库。项目重点展示 Agent 化任务拆分、可解释评分、文档解析、human-in-the-loop、Agent Trace、LangGraph 状态图编排和工程化验收能力。
+当前 V3.1 版本支持 Rule-based Workflow、LangGraph Workflow 和可选 LLM 增强模式。默认运行时仍完全走本地规则版流程；LLM 只作为 Application Agent 与 Interview Agent 的表达增强层，不进入 Match Agent，不影响样例基准分数。项目重点展示 Agent 化任务拆分、可解释评分、文档解析、human-in-the-loop、Agent Trace、LangGraph 状态图编排、可选模型增强和工程化验收能力。
 
 ## 核心功能
 
@@ -29,6 +30,7 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的本地 S
 - 关键词分析：展示岗位关键词 Top 20、简历关键词 Top 20 和领域关键词命中情况。
 - 求职材料生成：生成简历项目经历 bullet、BOSS 直聘打招呼语、正式投递备注和简历优化建议。
 - 面试问题预测：根据 JD 核心关键词生成预测面试问题和 60 秒自我介绍草稿。
+- 可选 LLM 增强：在规则版结果之外新增 `llm_enhanced_materials` 和 `llm_enhanced_interview`，不覆盖原字段。
 - Agent Trace 可解释执行轨迹：展示每个 Agent 的输入摘要、输出摘要和关键数字，并支持导出 `agent_trace.md`。
 - Human-in-the-loop 设计：Agent 辅助分析和生成建议，用户保留简历修改、投递内容和最终投递行为的确认权。
 - Markdown 报告导出：下载包含匹配度、关键词、能力缺口、求职材料和面试问题的 `analysis_report.md`。
@@ -46,6 +48,8 @@ flowchart LR
     B --> C[Match Agent<br/>匹配评估]
     C --> D[Application Agent<br/>求职材料生成]
     D --> E[Interview Agent<br/>面试准备]
+    D -. 可选 LLM 增强 .-> L[LLM Client<br/>表达增强]
+    E -. 可选 LLM 增强 .-> L
     E --> F[Report Output<br/>报告输出]
 ```
 
@@ -55,11 +59,13 @@ flowchart LR
 - Resume Agent：接收手动粘贴文本或 Document Parser Tool 输出的文本，提取分词结果和简历能力关键词。
 - JD Agent：分析岗位 JD，提取岗位要求关键词和能力类别统计。
 - Match Agent：复用核心评分逻辑，生成匹配分数、能力缺口和关键词结果。
-- Application Agent：整理简历优化建议、项目经历 bullet 和投递话术。
-- Interview Agent：整理预测面试问题、自我介绍和项目讲解要点。
+- Application Agent：整理简历优化建议、项目经历 bullet 和投递话术；可选调用 LLM 生成增强版表达，但不覆盖规则版字段。
+- Interview Agent：整理预测面试问题、自我介绍和项目讲解要点；可选调用 LLM 生成增强版面试准备，但不覆盖规则版字段。
 - Report Output：将分析结果构造成可下载 Markdown 报告。
 
 系统采用 human-in-the-loop 方式，不做自动批量投递。Agent 负责解析、分析和生成建议，用户负责确认简历修改、投递话术和最终投递行为。
+
+LLM 增强的边界：只读简历、JD 和规则版匹配结果，只做表达改写；不能改分数、关键词体系、缺口命中、匹配等级，也不能编造不存在的经历或成果。
 
 ## 技术栈
 
@@ -71,15 +77,20 @@ flowchart LR
 - pandas
 - numpy
 
-当前实现包含规则版 Agent 工作流和 LangGraph 状态图工作流：所有结果仍由本地规则、关键词体系和传统文本相似度算法生成。后续可以在不推翻当前结构的前提下扩展 LangGraph persistence、interrupt、human-in-the-loop checkpoint、LLM Tool Calling 或 RAG，把现有 Agent 节点替换或增强为 LLM Agent。
+当前实现包含规则版 Agent 工作流、LangGraph 状态图工作流和可选 LLM Client。评分结果始终由本地规则、关键词体系和传统文本相似度算法生成；LLM Client 使用标准库 HTTP 调用 OpenAI-compatible Chat Completions 接口，不强依赖外部 SDK。
 
 ## 项目结构
 
 ```text
 ai-resume-match-assistant/
 ├─ app.py
+├─ .env.example
 ├─ requirements.txt
 ├─ README.md
+├─ llm/
+│  ├─ __init__.py
+│  ├─ llm_client.py
+│  └─ prompt_templates.py
 ├─ core/
 │  ├─ __init__.py
 │  ├─ text_processing.py
@@ -112,6 +123,8 @@ ai-resume-match-assistant/
 ├─ tests/
 │  ├─ test_workflow.py
 │  ├─ test_langgraph_workflow.py
+│  ├─ test_llm_client.py
+│  ├─ test_llm_fallback.py
 │  ├─ test_document_parser_tool.py
 │  └─ test_trace_builder.py
 ├─ samples/
@@ -148,7 +161,28 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. 启动应用
+### 3. 可选配置 LLM 增强
+
+默认不需要配置。若只使用规则版分析和材料生成，可以跳过本节。
+
+如需启用 LLM 增强，可以参考 `.env.example` 创建本地 `.env`，或直接设置环境变量：
+
+```text
+LLM_ENABLED=true
+LLM_PROVIDER=custom
+LLM_MODEL=你的模型名
+LLM_API_KEY=你的 API Key
+LLM_BASE_URL=https://你的 OpenAI-compatible 服务地址/v1
+```
+
+说明：
+
+- `.env` 已被 `.gitignore` 排除，仓库只提交 `.env.example`，不要提交真实 API Key。
+- `LLM_PROVIDER=openai` 时可以不填 `LLM_BASE_URL`，默认使用 OpenAI Chat Completions 地址。
+- 没有 API Key、模型名或 Base URL 时，系统会提示并回退到规则版内容。
+- LLM 增强只影响表达类内容，不参与匹配度评分。
+
+### 4. 启动应用
 
 ```bash
 streamlit run app.py
@@ -160,10 +194,11 @@ streamlit run app.py
 2. 在左侧输入岗位 JD，或点击侧边栏“加载示例文本”使用 samples。
 3. 在右侧粘贴简历文本，或上传 TXT / PDF / DOCX 简历文件。
 4. 选择 Workflow 模式，默认使用 Rule-based Workflow；如已安装 langgraph，可切换 LangGraph Workflow。
-5. 选择目标岗位类型，例如 AI 提效工程师实习、AI BP 实习或 AI 算法工程师实习。
-6. 点击“开始分析”，查看匹配概览、Agent 工作流执行过程和 Agent Trace。
-7. 查看求职材料生成、能力缺口与优化建议、预测面试问题和详细关键词分析。
-8. 下载 `analysis_report.md` 和 `agent_trace.md` 作为投递前复盘材料。
+5. 可选勾选“启用 LLM 增强生成”；默认关闭，未配置密钥时会回退规则版。
+6. 选择目标岗位类型，例如 AI 提效工程师实习、AI BP 实习或 AI 算法工程师实习。
+7. 点击“开始分析”，查看匹配概览、Agent 工作流执行过程和 Agent Trace。
+8. 查看求职材料生成、能力缺口与优化建议、预测面试问题和详细关键词分析。
+9. 下载 `analysis_report.md` 和 `agent_trace.md` 作为投递前复盘材料。
 
 ## 测试与验收
 
@@ -175,6 +210,15 @@ python scripts/validate_sample.py --workflow langgraph
 ```
 
 默认命令验证 Rule-based Workflow；`--workflow langgraph` 验证 LangGraph Workflow，并对照规则版关键分数与匹配等级是否一致。脚本会校验综合匹配度、TF-IDF 文本相似度、核心能力覆盖率、匹配等级、Agent Trace 步数，以及 `analysis_report.md` 和 `agent_trace.md` 是否可构造。
+
+默认验收会显式关闭 LLM，保证样例基准不依赖 API Key。如需手动尝试增强路径，可以运行：
+
+```bash
+python scripts/validate_sample.py --llm
+python scripts/validate_sample.py --workflow langgraph --llm
+```
+
+`--llm` 只用于尝试生成增强版材料；即使 LLM 调用失败，也应回退到规则版，并保持评分不变。
 
 运行基础单元测试：
 
@@ -238,12 +282,13 @@ TF-IDF 文本相似度：31.93
 - V2.4 新增样例验收脚本和基础测试：覆盖样例匹配评分、Agent Workflow、Document Parser Tool 和 Agent Trace Markdown 构造，提升项目可复现性与工程可靠性。
 - V2.5 完成项目最终展示包装：完善 `.gitignore`、补充面试讲解文档、项目总结文档和简历项目描述，增强 GitHub 与求职展示可读性。
 - V3.0 新增 LangGraph Workflow：使用 StateGraph 编排 Resume Agent、JD Agent、Match Agent、Application Agent、Interview Agent，保留 Rule-based Workflow fallback，并通过样例脚本验证两种 Workflow 关键输出一致。
+- V3.1 新增可选 LLM 增强模式：新增 `llm/` 模块、`.env.example`、LLM 状态字段、Streamlit 开关和 fallback 测试；LLM 只增强求职材料和面试准备，不参与评分。
 
 ## 简历描述
 
 AI 求职投递智能体系统
 
-基于 Python、Streamlit、规则版 Agent 工作流和 LangGraph StateGraph 构建面向实习求职场景的智能分析系统，支持 TXT / PDF / DOCX 简历解析，并将求职投递流程拆解为简历解析、JD 分析、匹配评估、材料生成和面试准备等多个 Agent 节点，实现岗位匹配度评估、能力缺口分析、投递话术生成、面试问题预测、Agent 执行轨迹展示与人工确认机制，提升岗位投递与求职准备效率。
+基于 Python、Streamlit、规则版 Agent 工作流、LangGraph StateGraph 和可选 LLM 表达增强构建面向实习求职场景的智能分析系统，支持 TXT / PDF / DOCX 简历解析，并将求职投递流程拆解为简历解析、JD 分析、匹配评估、材料生成和面试准备等多个 Agent 节点，实现岗位匹配度评估、能力缺口分析、投递话术生成、面试问题预测、Agent 执行轨迹展示与人工确认机制；LLM 仅增强求职材料表达，不参与评分，提升岗位投递与求职准备效率。
 
 更完整的简历版本见 [docs/resume_bullets.md](docs/resume_bullets.md)，包含偏 AI 提效工程师和偏 AI BP / AI 产品运营两个写法。
 
@@ -253,6 +298,5 @@ AI 求职投递智能体系统
 - 支持多岗位横向对比和历史分析记录。
 - 增加自定义行业词典和停用词配置。
 - 扩展 LangGraph persistence、interrupt、human-in-the-loop checkpoint 和失败恢复能力。
-- 将现有规则版 Agent 节点升级为可插拔 LLM Agent。
-- 引入 RAG 或本地知识库，用于岗位知识、项目经验和面试问题增强。
+- 优化 LLM Provider 抽象和本地模型适配，但继续保留规则版 fallback。
 - 增加岗位投递记录、简历版本管理和后续跟进提醒。

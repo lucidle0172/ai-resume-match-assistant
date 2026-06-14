@@ -28,8 +28,8 @@ class LangGraphWorkflowTest(unittest.TestCase):
         jd_text = (ROOT_DIR / "samples" / "jd_ai_engineer.txt").read_text(encoding="utf-8")
         resume_text = (ROOT_DIR / "samples" / "resume_sample.txt").read_text(encoding="utf-8")
         role_type = "AI 提效工程师实习"
-        cls.workflow_result = LangGraphJobApplicationWorkflow().run(jd_text, resume_text, role_type)
-        cls.rule_based_result = JobApplicationWorkflow().run(jd_text, resume_text, role_type)
+        cls.workflow_result = LangGraphJobApplicationWorkflow(llm_enabled=False).run(jd_text, resume_text, role_type)
+        cls.rule_based_result = JobApplicationWorkflow(llm_enabled=False).run(jd_text, resume_text, role_type)
 
     def test_workflow_returns_expected_sections(self) -> None:
         expected_keys = {
@@ -38,6 +38,7 @@ class LangGraphWorkflowTest(unittest.TestCase):
             "match_result",
             "application_materials",
             "interview_preparation",
+            "llm_status",
             "agent_trace",
             "workflow_type",
         }
@@ -45,6 +46,12 @@ class LangGraphWorkflowTest(unittest.TestCase):
 
     def test_workflow_type_is_langgraph(self) -> None:
         self.assertEqual(self.workflow_result["workflow_type"], "langgraph")
+
+    def test_llm_status_is_disabled_by_default(self) -> None:
+        llm_status = self.workflow_result["llm_status"]
+        self.assertFalse(llm_status["enabled"])
+        self.assertEqual(llm_status["application_agent"], "disabled")
+        self.assertEqual(llm_status["interview_agent"], "disabled")
 
     def test_sample_scores_match_rule_based_workflow(self) -> None:
         match_result = self.workflow_result["match_result"]

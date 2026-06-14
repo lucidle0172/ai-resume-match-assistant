@@ -2,7 +2,7 @@
 
 ## 1. 项目一句话介绍
 
-AI Resume Match & Application Agent 是一个面向实习求职场景的 AI Agent 工作流系统，支持 Rule-based Workflow 和 LangGraph Workflow 两种模式，覆盖简历文件解析、JD 分析、岗位匹配评估、求职材料生成、面试准备和 Agent 执行轨迹导出。
+AI Resume Match & Application Agent 是一个面向实习求职场景的 AI Agent 工作流系统，支持 Rule-based Workflow、LangGraph Workflow 和可选 LLM 表达增强，覆盖简历文件解析、JD 分析、岗位匹配评估、求职材料生成、面试准备和 Agent 执行轨迹导出。
 
 ## 2. 为什么做这个项目
 
@@ -20,15 +20,15 @@ AI Resume Match & Application Agent 是一个面向实习求职场景的 AI Agen
 4. 生成投递材料。
 5. 准备面试问题。
 
-因此我把系统拆成多个规则版 Agent 节点，并在 V3.0 用 LangGraph StateGraph 做了一层可选编排。这样每个节点的输入输出更清楚，后续也可以单独替换为 LLM Agent，而不需要推翻整个项目。
+因此我把系统拆成多个规则版 Agent 节点，并在 V3.0 用 LangGraph StateGraph 做了一层可选编排。这样每个节点的输入输出更清楚，V3.1 再把 LLM 限制在表达增强层，而不需要推翻整个项目。
 
 ## 4. 每个 Agent 节点的职责
 
 - Resume Agent：接收简历纯文本，完成分词、能力关键词提取和能力类别统计。
 - JD Agent：接收岗位 JD 和岗位类型，提取岗位要求关键词和能力类别统计。
 - Match Agent：复用核心评分逻辑，输出 TF-IDF 文本相似度、核心能力覆盖率、综合匹配度、匹配等级和能力缺口。
-- Application Agent：整理简历优化建议、项目经历 bullet、BOSS 直聘打招呼语和正式投递备注。
-- Interview Agent：整理预测面试问题、60 秒自我介绍和项目讲解要点。
+- Application Agent：整理简历优化建议、项目经历 bullet、BOSS 直聘打招呼语和正式投递备注；V3.1 可选生成 LLM 增强版求职材料。
+- Interview Agent：整理预测面试问题、60 秒自我介绍和项目讲解要点；V3.1 可选生成 LLM 增强版面试准备。
 - JobApplicationWorkflow：规则版线性编排上述 Agent，返回完整 workflow_result。
 - LangGraphJobApplicationWorkflow：使用 StateGraph 将上述 Agent 编排为状态图，返回结构尽量与规则版一致，并额外标记 `workflow_type=langgraph`。
 
@@ -71,11 +71,12 @@ Trace 不保存完整简历或完整 JD，避免内容过长，也减少隐私�
 
 - Rule-based Workflow：不依赖 LangGraph，是默认稳定模式。
 - LangGraph Workflow：依赖 `langgraph`，用 StateGraph 编排同一批 Agent。
-- 两种模式都不调用外部 API，也不接入 LangChain Agent、RAG 或数据库。
-- 两种模式都使用本地规则、关键词体系、TF-IDF、模板生成和工具类。
+- 默认情况下两种模式都不调用外部 API，也不接入 LangChain Agent、RAG 或数据库。
+- 两种模式都使用本地规则、关键词体系、TF-IDF、模板生成和工具类作为稳定主链路。
+- V3.1 的 LLM 增强是可选表达层，只接在 Application Agent 和 Interview Agent 后面，不进入 Match Agent。
 - 优点是稳定、可复现、方便测试和讲解；缺点是语义理解和生成自然度有限。
 
-V3.0 先升级 LangGraph 编排，不接 LLM，是为了验证状态图边界并保持样例结果可复现。后续如果升级为 LLM Agent，可以让简历解析、JD 拆解、话术生成和面试问答更自然。
+V3.1 接入 LLM 的方式是“规则评分 + LLM 表达增强”：评分链路继续可解释、可复现，LLM 只提升求职材料和面试回答的自然度。没有 API Key 或调用失败时，系统自动回退规则版内容。
 
 ## 9. 项目不足
 
@@ -83,13 +84,12 @@ V3.0 先升级 LangGraph 编排，不接 LLM，是为了验证状态图边界并
 - TF-IDF 对语义相似度理解有限，无法完全替代语义模型。
 - PDF / DOCX 解析对复杂排版简历仍可能不稳定。
 - 当前没有保存历史记录，也没有岗位投递状态管理。
-- 求职材料是规则模板生成，自然度不如 LLM。
+- 默认求职材料是规则模板生成，自然度不如 LLM；开启 V3.1 增强后可以改善表达，但仍需要用户人工确认。
 
 ## 10. 后续优化方向
 
 - 扩展 LangGraph checkpoint、interrupt、persistence 和人工确认节点。
-- 接入本地或外部 LLM Provider，但保留规则版 fallback。
-- 增加 RAG 知识库，用于岗位知识、面试题和项目表达增强。
+- 优化本地或外部 LLM Provider 适配，但保留规则版 fallback。
 - 增加多岗位横向对比和投递优先级排序。
 - 增加投递记录、简历版本管理和后续跟进提醒。
 - 增强 PDF / DOCX 复杂排版解析能力。
@@ -98,7 +98,7 @@ V3.0 先升级 LangGraph 编排，不接 LLM，是为了验证状态图边界并
 
 ### Q1：为什么不用大模型，为什么还叫 Agent？
 
-回答思路：这个版本重点是工程结构和任务编排，不是追求模型能力。Agent 的核心在于把复杂任务拆成有输入输出边界的节点，并通过 Rule-based Workflow 或 LangGraph Workflow 编排。当前节点内部仍是规则版逻辑，后续可以把单个节点替换成 LLM Agent。
+回答思路：Agent 的核心在于把复杂任务拆成有输入输出边界的节点，并通过 Rule-based Workflow 或 LangGraph Workflow 编排。V3.1 已经支持可选 LLM 表达增强，但评分和关键词主链路仍是规则版，这样既能展示工程编排，又能保持结果可解释、可复现。
 
 ### Q2：匹配分数是怎么计算的？
 
@@ -114,7 +114,7 @@ V3.0 先升级 LangGraph 编排，不接 LLM，是为了验证状态图边界并
 
 ### Q5：如何保证后续修改不破坏分数？
 
-回答思路：V2.4 增加了 `scripts/validate_sample.py` 和 unittest，V3.0 又给脚本增加了 `--workflow langgraph`，固定 samples 的基准分数并验证两种 Workflow 的关键输出一致。除非主动修改评分规则，否则测试失败就说明行为被破坏。
+回答思路：V2.4 增加了 `scripts/validate_sample.py` 和 unittest，V3.0 又给脚本增加了 `--workflow langgraph`，V3.1 默认验收显式关闭 LLM，并增加 LLM fallback 测试。samples 的基准分数固定，除非主动修改评分规则，否则测试失败就说明行为被破坏。
 
 ### Q6：V3.0 是怎么引入 LangGraph 的？
 
@@ -122,4 +122,12 @@ V3.0 先升级 LangGraph 编排，不接 LLM，是为了验证状态图边界并
 
 ### Q7：为什么 V3.0 不直接接 LLM？
 
-回答思路：V3.0 的目标是升级编排层，不是改变模型能力。外部 LLM 会引入 API key、网络、费用和输出随机性，不利于本地复现和验收。先保证 LangGraph 状态图和规则版输出一致，后续再在 ApplicationAgent 或 InterviewAgent 里做 LLM 材料生成增强，会更稳。
+回答思路：V3.0 的目标是升级编排层，不是改变模型能力。外部 LLM 会引入 API key、网络、费用和输出随机性，不利于本地复现和验收。所以先保证 LangGraph 状态图和规则版输出一致。V3.1 再把 LLM 接到 ApplicationAgent 和 InterviewAgent，用于表达增强，不参与评分。
+
+### Q8：为什么 V3.1 不让 LLM 参与匹配分数？
+
+回答思路：匹配分数是项目的核心可解释结果，需要能通过 TF-IDF、核心能力覆盖率和关键词命中追溯。LLM 适合改写表达，但输出有随机性，也可能受提示词影响。如果让 LLM 参与评分，样例验收和面试讲解都会变得不稳定。所以 V3.1 采用“规则评分 + LLM 表达增强”，既保留可复现分数，又提升材料自然度。
+
+### Q9：如果 LLM 没有配置 API Key，会发生什么？
+
+回答思路：不会影响项目运行。`LLMClient` 默认关闭；即使用户开启开关但没有配置 API Key、模型名或 Base URL，也只会返回 `None` 并记录友好错误。Workflow 会把 `llm_status` 标记为 failed，然后继续展示规则版求职材料和面试准备。

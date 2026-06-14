@@ -7,6 +7,8 @@ def build_agent_trace_markdown(workflow_result: dict[str, object]) -> str:
     role_type = str(match_result.get("target_role", "未指定岗位类型")) if isinstance(match_result, dict) else "未指定岗位类型"
     workflow_type = str(workflow_result.get("workflow_type", "rule_based"))
     workflow_label = "LangGraph Workflow" if workflow_type == "langgraph" else "Rule-based Workflow"
+    llm_status = workflow_result.get("llm_status", {})
+    llm_summary = _format_llm_status(llm_status)
 
     lines = [
         "# AI Resume Match & Application Agent Trace",
@@ -16,6 +18,7 @@ def build_agent_trace_markdown(workflow_result: dict[str, object]) -> str:
         "- 项目名称：AI Resume Match & Application Agent｜AI 求职投递智能体系统",
         f"- 本次分析岗位类型：{role_type}",
         f"- 当前工作流：{workflow_label}",
+        f"- LLM 增强：{llm_summary}",
         "",
         "## 2. Agent 执行流程",
         "",
@@ -82,3 +85,11 @@ def _format_detail_value(value: object) -> str:
     if isinstance(value, list):
         return "、".join(str(item) for item in value) if value else "无"
     return str(value)
+
+
+def _format_llm_status(value: object) -> str:
+    if not isinstance(value, dict) or not value.get("enabled", False):
+        return "未启用"
+    application_status = value.get("application_agent", "disabled")
+    interview_status = value.get("interview_agent", "disabled")
+    return f"已启用；Application Agent={application_status}；Interview Agent={interview_status}"

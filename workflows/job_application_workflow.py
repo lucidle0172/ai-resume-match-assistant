@@ -5,6 +5,7 @@ from agents.interview_agent import InterviewAgent
 from agents.jd_agent import JDAgent
 from agents.match_agent import MatchAgent
 from agents.resume_agent import ResumeAgent
+from llm.llm_client import LLMClient
 
 
 class JobApplicationWorkflow:
@@ -17,12 +18,15 @@ class JobApplicationWorkflow:
         match_agent: MatchAgent | None = None,
         application_agent: ApplicationAgent | None = None,
         interview_agent: InterviewAgent | None = None,
+        llm_client: LLMClient | None = None,
+        llm_enabled: bool | None = None,
     ) -> None:
+        self.llm_client = llm_client or LLMClient.from_env(enabled_override=llm_enabled)
         self.resume_agent = resume_agent or ResumeAgent()
         self.jd_agent = jd_agent or JDAgent()
         self.match_agent = match_agent or MatchAgent()
-        self.application_agent = application_agent or ApplicationAgent()
-        self.interview_agent = interview_agent or InterviewAgent()
+        self.application_agent = application_agent or ApplicationAgent(llm_client=self.llm_client)
+        self.interview_agent = interview_agent or InterviewAgent(llm_client=self.llm_client)
 
     def run(self, jd_text: str, resume_text: str, role_type: str) -> dict[str, object]:
         resume_profile = self.resume_agent.parse_resume(resume_text)
@@ -40,6 +44,7 @@ class JobApplicationWorkflow:
             resume_text,
             role_type,
         )
+        llm_status = self._build_llm_status(application_materials, interview_preparation)
         agent_trace = self._build_agent_trace(
             jd_text=jd_text,
             resume_text=resume_text,
@@ -49,6 +54,7 @@ class JobApplicationWorkflow:
             match_result=match_result,
             application_materials=application_materials,
             interview_preparation=interview_preparation,
+            llm_status=llm_status,
         )
 
         return {
@@ -57,7 +63,20 @@ class JobApplicationWorkflow:
             "match_result": match_result,
             "application_materials": application_materials,
             "interview_preparation": interview_preparation,
+            "llm_status": llm_status,
             "agent_trace": agent_trace,
+            "workflow_type": "rule_based",
+        }
+
+    def _build_llm_status(
+        self,
+        application_materials: dict[str, object],
+        interview_preparation: dict[str, object],
+    ) -> dict[str, object]:
+        return {
+            "enabled": self.llm_client.enabled,
+            "application_agent": application_materials.get("llm_status", "disabled"),
+            "interview_agent": interview_preparation.get("llm_status", "disabled"),
         }
 
     def _build_agent_trace(
@@ -70,7 +89,10 @@ class JobApplicationWorkflow:
         match_result: dict[str, object],
         application_materials: dict[str, object],
         interview_preparation: dict[str, object],
+        llm_status: dict[str, object],
     ) -> list[dict[str, object]]:
+        application_llm_status = str(llm_status.get("application_agent", "disabled"))
+        interview_llm_status = str(llm_status.get("interview_agent", "disabled"))
         return [
             {
                 "step": "Resume Agent",
@@ -119,23 +141,31 @@ class JobApplicationWorkflow:
                 "step": "Application Agent",
                 "status": "completed",
                 "input_summary": "接收匹配结果、能力缺口和岗位类型，用于整理投递材料。",
-                "output_summary": "完成求职材料生成，包括简历建议、项目 bullet 和投递话术。",
+                "output_summary": (
+                    "规则版求职材料生成完成，"
+                    f"LLM 增强 {application_llm_status}。"
+                ),
                 "details": {
                     "suggestion_count": len(application_materials.get("suggestions", [])),
                     "rewrite_suggestion_count": len(application_materials.get("rewrite_suggestions", [])),
                     "project_bullet_count": len(application_materials.get("project_experience_bullets", [])),
                     "greeting_message_count": len(application_materials.get("greeting_messages", {})),
+                    "llm_status": application_llm_status,
                 },
             },
             {
                 "step": "Interview Agent",
                 "status": "completed",
                 "input_summary": "接收匹配结果和生成材料，用于准备面试表达。",
-                "output_summary": "完成面试准备内容生成，包括预测问题、自我介绍和项目讲解要点。",
+                "output_summary": (
+                    "规则版面试准备完成，"
+                    f"LLM 增强 {interview_llm_status}。"
+                ),
                 "details": {
                     "question_count": len(interview_preparation.get("questions", [])),
                     "self_intro_length": len(str(interview_preparation.get("self_intro", ""))),
                     "project_talking_point_count": len(interview_preparation.get("project_talking_points", [])),
+                    "llm_status": interview_llm_status,
                 },
             },
         ]

@@ -9,7 +9,7 @@
 - 每个 Agent 负责一个明确任务，方便解释和展示。
 - 规则版实现稳定可复现，适合本地运行和项目答辩。
 - V3.0 已经新增 LangGraph Workflow，可以用 StateGraph 表达同一条求职投递流程。
-- 后续可以逐步把单个 Agent 替换为 LLM Agent，而不需要重写整个应用。
+- V3.1 新增可选 LLM 增强模式，只增强表达类内容，不改变评分与关键词结果。
 
 V2.2 起，项目新增 Document Parser Tool，先把上传的 TXT / PDF / DOCX 简历转换为纯文本，再交给 ResumeAgent 做能力关键词分析。这样工具调用和 Agent 推理边界更清楚，也方便后续升级为 LangGraph Tool 或 LLM Tool。
 
@@ -72,6 +72,8 @@ MatchAgent 保持现有评分规则不变，是当前项目结果稳定性的核
 - 正式投递备注。
 - 可复用的 application note。
 
+V3.1 起，ApplicationAgent 可以在规则版内容之外可选生成 `llm_enhanced_materials`。LLM 只基于简历、JD 和规则版匹配结果进行表达优化，不覆盖原有规则版字段，也不能改变匹配分数、关键词命中或匹配等级。
+
 ### InterviewAgent
 
 输入 MatchAgent 的结果，整理面试准备内容：
@@ -79,6 +81,8 @@ MatchAgent 保持现有评分规则不变，是当前项目结果稳定性的核
 - 预测面试问题。
 - 60 秒自我介绍。
 - 项目讲解要点。
+
+V3.1 起，InterviewAgent 可以在规则版内容之外可选生成 `llm_enhanced_interview`。如果 LLM 未启用、缺少 API Key 或调用失败，系统会继续使用规则版问题和自我介绍。
 
 ## 3. JobApplicationWorkflow 执行流程
 
@@ -102,6 +106,9 @@ DocumentParserTool.parse_uploaded_file（可选）
     "match_result": ...,
     "application_materials": ...,
     "interview_preparation": ...,
+    "llm_status": ...,
+    "workflow_type": "rule_based",
+    "agent_trace": ...,
 }
 ```
 
@@ -113,7 +120,7 @@ V3.0 引入 LangGraph 的原因不是为了改变评分结果，而是把已有�
 
 `LangGraphJobApplicationWorkflow` 使用 `StateGraph(JobApplicationState)`，当前映射关系如下：
 
-- State：`JobApplicationState` 保存 `jd_text`、`resume_text`、`role_type`、`resume_profile`、`jd_profile`、`match_result`、`application_materials`、`interview_preparation`、`agent_trace` 和 `workflow_type`。
+- State：`JobApplicationState` 保存 `jd_text`、`resume_text`、`role_type`、`resume_profile`、`jd_profile`、`match_result`、`application_materials`、`interview_preparation`、`llm_status`、`agent_trace` 和 `workflow_type`。
 - Node：`resume_node`、`jd_node`、`match_node`、`application_node`、`interview_node` 分别复用现有 ResumeAgent、JDAgent、MatchAgent、ApplicationAgent 和 InterviewAgent。
 - Edge：`START -> resume_node -> jd_node -> match_node -> application_node -> interview_node -> END`，保持与规则版 Workflow 完全一致的执行顺序。
 
@@ -121,6 +128,11 @@ LangGraph Workflow 的最终返回结构尽量与规则版保持一致，并额�
 
 ```python
 {
+    "llm_status": {
+        "enabled": true / false,
+        "application_agent": "disabled/success/failed",
+        "interview_agent": "disabled/success/failed",
+    },
     "workflow_type": "langgraph",
 }
 ```
@@ -153,6 +165,8 @@ V2.3 起，`JobApplicationWorkflow.run(...)` 会额外返回 `agent_trace`。它
 
 Trace 的目标是提升可解释性，而不是替代完整分析报告。完整匹配结果仍保存在 `match_result`，Markdown 分析报告仍由 `analysis_report.md` 导出。
 
+V3.1 起，Application Agent 和 Interview Agent 的 trace 会补充 LLM 状态摘要，例如“规则版求职材料生成完成，LLM 增强 disabled/success/failed”。这样面试讲解时可以清楚说明：规则版链路始终完成，LLM 只是可选增强层。
+
 ## 6. Human-in-the-loop 设计
 
 当前系统采用 human-in-the-loop 方式：Agent 负责解析、分析和生成建议，用户保留对简历修改、投递内容和最终投递行为的确认权。
@@ -165,7 +179,7 @@ Trace 的目标是提升可解释性，而不是替代完整分析报告。完�
 
 因此，本项目不会自动批量投递岗位。它会输出匹配分析、缺口建议、投递话术和面试准备内容，用户可以基于这些结果决定是否修改简历、是否采用话术、是否投递。
 
-## 7. Rule-based Workflow、LangGraph Workflow 与后续 LLM Agent 的区别
+## 7. Rule-based Workflow、LangGraph Workflow 与可选 LLM 增强的区别
 
 ### Rule-based Workflow
 
@@ -185,28 +199,43 @@ Trace 的目标是提升可解释性，而不是替代完整分析报告。完�
 - 额外返回 `workflow_type=langgraph`，方便页面和验收脚本区分执行模式。
 - 如果 LangGraph 依赖不可用，应用保留 Rule-based Workflow 作为 fallback。
 
-### 为什么 V3.0 暂不接入 LLM
+### V3.1 可选 LLM 增强
 
-- 当前目标是验证 LangGraph 编排层，而不是改变生成能力或评分逻辑。
-- 外部 LLM API 会引入网络、密钥、费用和结果随机性，不利于本地演示和样例验收。
-- 规则版输出可复现，便于确认 LangGraph 迁移没有破坏核心行为。
-- 先稳定状态图边界，后续再增强单个节点，会比一次性引入 LLM、RAG 和数据库更容易调试。
+- 默认关闭，没有 API Key 时项目仍可运行。
+- 只增强求职材料和面试准备，不进入 Match Agent。
+- 不覆盖规则版字段，而是新增 `llm_enhanced_materials`、`llm_enhanced_interview` 和 `llm_status`。
+- 支持 OpenAI-compatible HTTP API，但不强依赖外部 SDK。
+- 失败时返回友好错误并 fallback 到规则版内容。
 
-### 后续 LLM Agent
+### 为什么 LLM 不参与评分
 
-- 可以为 ResumeAgent 增加更细粒度的简历结构化解析，例如教育经历、项目经历、技能栈和成果指标抽取。
-- 可以为 JDAgent 增加 JD 语义解析、硬技能 / 软技能 / 加分项拆解。
-- 可以为 ApplicationAgent 增加更自然的简历改写和求职邮件生成。
-- 可以为 InterviewAgent 增加基于简历项目的追问和 STAR 回答生成。
+- 评分是项目验收基准，需要稳定、可复现、可解释。
+- LLM 输出存在随机性，同一输入可能产生不同表达，不适合作为基准分数来源。
+- 求职匹配分数应能追溯到 TF-IDF、核心能力覆盖率和关键词命中结果。
+- 把 LLM 限制在表达增强层，可以同时保留规则评分的可信度和材料生成的自然度。
 
-### V3.1 后续扩展计划
+### 为什么保留规则版 fallback
+
+- 本地演示、课堂展示和面试讲解不应依赖 API Key、网络或外部费用。
+- 规则版内容可以作为 LLM 失败时的稳定兜底。
+- fallback 让 tests 和 `validate_sample.py` 能持续验证核心行为。
+- 用户仍然可以对规则版和 LLM 增强版进行人工确认，符合 human-in-the-loop 设计。
+
+### LLM 增强边界
+
+- 不编造不存在的经历、指标、证书、公司、学校或项目成果。
+- 只基于用户简历、JD 和规则版匹配结果改写。
+- 输出中文，适合实习求职场景。
+- 不接入 RAG、数据库或自动投递。
+- 不修改综合匹配度、TF-IDF、核心能力覆盖率、匹配等级和关键词命中结果。
+
+### 后续扩展计划
 
 - 为 LangGraph 图增加 checkpoint / persistence，保存每次节点执行结果。
 - 增加 interrupt 和人工确认节点，例如“确认是否采用这版投递话术”。
 - 为每个节点增加失败重试、错误状态和更细粒度 Trace。
 - Document Parser Tool 可以注册为图中的工具节点，由 ResumeAgent 或入口节点调用。
-- ApplicationAgent 和 InterviewAgent 可逐步接入 LLM Tool Calling，用于材料生成增强。
-- 可以扩展多轮任务，例如多岗位对比、简历版本管理、投递计划生成和 RAG 面试知识增强。
+- 可以扩展多轮任务，例如多岗位对比、简历版本管理和投递计划生成。
 
 ## 8. 样例验收与 Workflow 稳定性
 
@@ -223,10 +252,11 @@ V2.4 起，项目新增 `scripts/validate_sample.py` 和 `tests/`。它们用于
 ```bash
 python scripts/validate_sample.py
 python scripts/validate_sample.py --workflow langgraph
+python scripts/validate_sample.py --llm
 python -m unittest discover -s tests
 ```
 
-默认命令验证 Rule-based Workflow；`--workflow langgraph` 会验证 LangGraph Workflow，并检查关键分数、匹配等级和 `workflow_type=langgraph`。
+默认命令验证 Rule-based Workflow，且显式关闭 LLM；`--workflow langgraph` 会验证 LangGraph Workflow，并检查关键分数、匹配等级和 `workflow_type=langgraph`。`--llm` 只用于尝试增强路径，不作为默认验收。
 
 当前 samples 基准：
 

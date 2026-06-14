@@ -20,7 +20,7 @@ class WorkflowTest(unittest.TestCase):
         setup_jieba(get_jieba_custom_words())
         jd_text = (ROOT_DIR / "samples" / "jd_ai_engineer.txt").read_text(encoding="utf-8")
         resume_text = (ROOT_DIR / "samples" / "resume_sample.txt").read_text(encoding="utf-8")
-        cls.workflow_result = JobApplicationWorkflow().run(jd_text, resume_text, "AI 提效工程师实习")
+        cls.workflow_result = JobApplicationWorkflow(llm_enabled=False).run(jd_text, resume_text, "AI 提效工程师实习")
 
     def test_workflow_returns_expected_sections(self) -> None:
         expected_keys = {
@@ -29,9 +29,16 @@ class WorkflowTest(unittest.TestCase):
             "match_result",
             "application_materials",
             "interview_preparation",
+            "llm_status",
             "agent_trace",
         }
         self.assertTrue(expected_keys.issubset(self.workflow_result.keys()))
+
+    def test_llm_status_is_disabled_by_default(self) -> None:
+        llm_status = self.workflow_result["llm_status"]
+        self.assertFalse(llm_status["enabled"])
+        self.assertEqual(llm_status["application_agent"], "disabled")
+        self.assertEqual(llm_status["interview_agent"], "disabled")
 
     def test_sample_scores_are_stable(self) -> None:
         match_result = self.workflow_result["match_result"]

@@ -8,6 +8,7 @@ from core.keyword_utils import DOMAIN_CATEGORIES, ROLE_OPTIONS, get_jieba_custom
 from core.report_builder import build_markdown_report
 from core.text_processing import setup_jieba
 from core.trace_builder import build_agent_trace_markdown
+from llm.llm_client import LLMClient
 from tools.document_parser_tool import DocumentParserTool
 from workflows.job_application_workflow import JobApplicationWorkflow
 from workflows.langgraph_workflow import LangGraphJobApplicationWorkflow, LangGraphUnavailableError
@@ -68,7 +69,7 @@ def render_header() -> None:
     )
     st.title(APP_TITLE)
     st.subheader("面向实习求职场景的 JD-简历匹配分析与投递材料生成工具")
-    st.caption("基于 Python、Streamlit、TF-IDF、余弦相似度和岗位核心能力覆盖率实现，全程本地运行，不调用外部大模型 API。")
+    st.caption("基于 Python、Streamlit、TF-IDF、余弦相似度和岗位核心能力覆盖率实现；默认全程本地运行，可选启用 LLM 表达增强。")
 
 
 def render_sidebar() -> None:
@@ -83,11 +84,12 @@ def render_sidebar() -> None:
         st.divider()
         st.header("项目亮点")
         highlights = [
-            "本地运行，不依赖外部 API",
+            "默认本地运行，不依赖外部 API",
             "支持 JD 与简历匹配度分析",
             "支持岗位核心能力覆盖率计算",
             "支持能力缺口分类和简历优化建议",
             "支持投递话术和面试自我介绍生成",
+            "支持可选 LLM 表达增强，评分逻辑保持规则版",
             "支持 Markdown 分析报告下载",
             "适合作为 AI-assisted coding 求职项目展示",
         ]
@@ -95,7 +97,7 @@ def render_sidebar() -> None:
             st.markdown(f"- {highlight}")
 
 
-def render_inputs() -> tuple[str, str, str, str, bool]:
+def render_inputs() -> tuple[str, str, str, str, bool, bool]:
     st.subheader("输入材料")
     st.markdown(
         '<p class="section-note">建议保留 JD 中的职责、任职要求和技术栈；简历中重点放项目经历、技能和量化成果。</p>',
@@ -110,6 +112,17 @@ def render_inputs() -> tuple[str, str, str, str, bool]:
         horizontal=True,
         help="默认使用稳定的规则版 Workflow；LangGraph Workflow 使用 StateGraph 编排同一批规则版 Agent。",
     )
+    enable_llm_enhancement = st.checkbox(
+        "启用 LLM 增强生成（可选）",
+        value=False,
+        help="仅增强简历建议、投递话术、自我介绍和面试问答，不参与匹配度评分。",
+    )
+    if enable_llm_enhancement:
+        config_warning = get_llm_config_warning()
+        if config_warning:
+            st.warning(config_warning)
+        else:
+            st.info("LLM 增强已启用：评分、关键词和匹配等级仍由规则版结果决定。")
 
     target_role = st.selectbox(
         "目标岗位类型",
@@ -147,7 +160,24 @@ def render_inputs() -> tuple[str, str, str, str, bool]:
                 st.success(f"已成功解析简历文件，提取文本约 {len(parsed_resume_text)} 字。")
 
     analyze_clicked = st.button("开始分析", type="primary", use_container_width=True)
-    return workflow_mode, target_role, jd_text, resume_text, analyze_clicked
+    return workflow_mode, target_role, jd_text, resume_text, enable_llm_enhancement, analyze_clicked
+
+
+def get_llm_config_warning() -> str | None:
+    client = LLMClient.from_env(enabled_override=True)
+    missing_items: list[str] = []
+    if not client.api_key:
+        missing_items.append("LLM_API_KEY")
+    if not client.model:
+        missing_items.append("LLM_MODEL")
+    if client.provider.lower() != "openai" and not client.base_url:
+        missing_items.append("LLM_BASE_URL")
+    if not missing_items:
+        return None
+    return (
+        "已勾选 LLM 增强，但环境变量未完整配置："
+        f"{'、'.join(missing_items)}。本次运行会自动回退到规则版内容。"
+    )
 
 
 def render_metric_summary(result: dict[str, object]) -> None:
@@ -191,6 +221,42 @@ def render_agent_workflow_status(workflow_result: dict[str, object] | None) -> N
                 st.markdown(f"{marker} {trace_item.get('step', 'Unknown Agent')}：{trace_item.get('output_summary', '')}")
         else:
             st.caption("暂无 Agent 工作流状态。")
+
+
+def render_llm_status(workflow_result: dict[str, object] | None) -> None:
+    if not workflow_result:
+        return
+
+    llm_status = workflow_result.get("llm_status", {})
+    if not isinstance(llm_status, dict) or not llm_status.get("enabled", False):
+        st.caption("LLM 增强：未启用")
+        return
+
+    application_status = str(llm_status.get("application_agent", "disabled"))
+    interview_status = str(llm_status.get("interview_agent", "disabled"))
+    if application_status == "success" and interview_status == "success":
+        st.success("LLM 增强：已启用，调用成功。评分、关键词和匹配等级仍由规则版计算。")
+    elif "success" in {application_status, interview_status}:
+        st.info("LLM 增强：已启用，部分内容生成成功；失败部分已回退规则版。")
+    else:
+        st.warning("LLM 增强：调用失败，已回退规则版。请检查 API Key、模型名和 Base URL 配置。")
+
+    errors = collect_llm_errors(workflow_result)
+    if errors:
+        with st.expander("查看 LLM 调用提示", expanded=False):
+            for error in errors:
+                st.caption(error)
+
+
+def collect_llm_errors(workflow_result: dict[str, object]) -> list[str]:
+    errors: list[str] = []
+    for section_name in ["application_materials", "interview_preparation"]:
+        section = workflow_result.get(section_name, {})
+        if isinstance(section, dict):
+            error = section.get("llm_error")
+            if error:
+                errors.append(str(error))
+    return errors
 
 
 def render_agent_trace(workflow_result: dict[str, object] | None) -> None:
@@ -309,7 +375,10 @@ def render_suggestions_and_questions(result: dict[str, object]) -> None:
             st.markdown(f"- {question}")
 
 
-def render_job_search_materials(result: dict[str, object]) -> None:
+def render_job_search_materials(
+    result: dict[str, object],
+    workflow_result: dict[str, object] | None = None,
+) -> None:
     st.subheader("针对该岗位的简历项目经历改写示例")
     st.markdown(
         '<p class="section-note">以下 bullet 由岗位类型、JD 关键词、简历关键词和核心缺口通过规则模板生成，可作为简历项目经历初稿。</p>',
@@ -331,6 +400,57 @@ def render_job_search_materials(result: dict[str, object]) -> None:
         st.subheader("60 秒面试自我介绍草稿")
         st.write(result["self_intro"])
 
+    render_llm_enhanced_materials(workflow_result)
+    render_llm_enhanced_interview(workflow_result)
+
+
+def render_llm_enhanced_materials(workflow_result: dict[str, object] | None) -> None:
+    if not workflow_result:
+        return
+    application_materials = workflow_result.get("application_materials", {})
+    if not isinstance(application_materials, dict):
+        return
+    enhanced = application_materials.get("llm_enhanced_materials") or application_materials.get("llm_enhanced")
+    if not _has_llm_content(enhanced):
+        return
+
+    with st.expander("LLM 增强版求职材料", expanded=False):
+        if isinstance(enhanced, dict):
+            resume_material = str(enhanced.get("resume_material", "")).strip()
+            greeting_material = str(enhanced.get("greeting_material", "")).strip()
+            if resume_material:
+                st.markdown(resume_material)
+            if greeting_material:
+                st.markdown("### LLM 增强版打招呼语")
+                st.markdown(greeting_material)
+
+
+def render_llm_enhanced_interview(workflow_result: dict[str, object] | None) -> None:
+    if not workflow_result:
+        return
+    interview_preparation = workflow_result.get("interview_preparation", {})
+    if not isinstance(interview_preparation, dict):
+        return
+    enhanced = interview_preparation.get("llm_enhanced_interview") or interview_preparation.get("llm_enhanced")
+    if not _has_llm_content(enhanced):
+        return
+
+    with st.expander("LLM 增强版面试准备", expanded=False):
+        if isinstance(enhanced, dict):
+            interview_material = str(enhanced.get("interview_material", "")).strip()
+            self_intro = str(enhanced.get("self_intro", "")).strip()
+            if interview_material:
+                st.markdown(interview_material)
+            if self_intro:
+                st.markdown("### LLM 增强版 60 秒自我介绍")
+                st.write(self_intro)
+
+
+def _has_llm_content(value: object) -> bool:
+    if isinstance(value, dict):
+        return any(str(item).strip() for item in value.values())
+    return bool(str(value).strip()) if value is not None else False
+
 
 def render_download_report(result: dict[str, object]) -> None:
     report = build_markdown_report(result)
@@ -349,11 +469,12 @@ def render_download_report(result: dict[str, object]) -> None:
 def render_report(result: dict[str, object], workflow_result: dict[str, object] | None = None) -> None:
     st.divider()
     render_metric_summary(result)
+    render_llm_status(workflow_result)
     render_agent_workflow_status(workflow_result)
     render_agent_trace(workflow_result)
     st.divider()
     st.subheader("求职材料生成")
-    render_job_search_materials(result)
+    render_job_search_materials(result, workflow_result)
     st.divider()
     st.subheader("能力缺口与优化建议")
     render_missing_keywords(result)
@@ -373,10 +494,16 @@ def format_workflow_label(workflow_type: object) -> str:
     return RULE_BASED_WORKFLOW
 
 
-def run_workflow(workflow_mode: str, jd_text: str, resume_text: str, target_role: str) -> dict[str, object]:
+def run_workflow(
+    workflow_mode: str,
+    jd_text: str,
+    resume_text: str,
+    target_role: str,
+    llm_enabled: bool = False,
+) -> dict[str, object]:
     if workflow_mode == LANGGRAPH_WORKFLOW:
-        return LangGraphJobApplicationWorkflow().run(jd_text, resume_text, target_role)
-    return JobApplicationWorkflow().run(jd_text, resume_text, target_role)
+        return LangGraphJobApplicationWorkflow(llm_enabled=llm_enabled).run(jd_text, resume_text, target_role)
+    return JobApplicationWorkflow(llm_enabled=llm_enabled).run(jd_text, resume_text, target_role)
 
 
 def main() -> None:
@@ -385,7 +512,7 @@ def main() -> None:
     init_session_state()
     render_sidebar()
 
-    workflow_mode, target_role, jd_text, resume_text, analyze_clicked = render_inputs()
+    workflow_mode, target_role, jd_text, resume_text, enable_llm_enhancement, analyze_clicked = render_inputs()
     if analyze_clicked:
         if not jd_text.strip() or not resume_text.strip():
             st.warning("请先填写岗位 JD 和个人简历后再开始分析。")
@@ -393,7 +520,13 @@ def main() -> None:
 
         with st.spinner("正在分析关键词、综合匹配度、能力缺口和优化建议..."):
             try:
-                workflow_result = run_workflow(workflow_mode, jd_text, resume_text, target_role)
+                workflow_result = run_workflow(
+                    workflow_mode,
+                    jd_text,
+                    resume_text,
+                    target_role,
+                    llm_enabled=enable_llm_enhancement,
+                )
                 result = workflow_result["match_result"]
             except LangGraphUnavailableError as exc:
                 st.error(str(exc))

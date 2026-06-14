@@ -4,7 +4,7 @@
 
 AI Resume Match & Application Agent 面向实习求职准备场景，解决候选人在投递前难以快速判断 JD 与简历匹配度、难以定位能力缺口、难以生成针对性投递材料和面试准备内容的问题。
 
-项目从最初的简历匹配助手逐步演进为规则版 AI Agent 工作流系统，强调本地可运行、可解释、可复现和适合面试讲解。
+项目从最初的简历匹配助手逐步演进为规则版 AI Agent 工作流系统，强调默认本地可运行、可解释、可复现和适合面试讲解。V3.1 新增可选 LLM 增强模式，但只用于表达类内容，不改变匹配评分。
 
 ## 2. 核心功能
 
@@ -13,6 +13,7 @@ AI Resume Match & Application Agent 面向实习求职准备场景，解决候�
 - 提取岗位关键词、简历关键词和核心能力缺口。
 - 生成简历优化建议、项目经历 bullet 和投递话术。
 - 生成预测面试问题和 60 秒自我介绍草稿。
+- 可选生成 LLM 增强版求职材料和面试准备。
 - 展示 Agent 工作流执行状态和 Agent Trace。
 - 导出 `analysis_report.md` 和 `agent_trace.md`。
 - 提供样例验收脚本和 unittest 测试。
@@ -25,6 +26,7 @@ AI Resume Match & Application Agent 面向实习求职准备场景，解决候�
 - `agents/`：规则版 Agent 节点封装。
 - `tools/`：Document Parser Tool，用于解析上传简历文件。
 - `workflows/`：JobApplicationWorkflow，负责编排 Agent。
+- `llm/`：可选 LLM Client 和 Prompt 模板，不强依赖外部 SDK。
 - `app.py`：Streamlit 页面入口。
 - `scripts/`：样例验收脚本。
 - `tests/`：基础自动化测试。
@@ -44,6 +46,8 @@ Document Parser Tool（可选）
 -> Report / Trace Output
 ```
 
+其中 Application Agent 和 Interview Agent 可以可选调用 LLM Client 生成增强版表达；Match Agent 始终只使用规则版评分逻辑。
+
 每个 Agent 都有明确职责，Workflow 返回统一结构：
 
 ```python
@@ -53,6 +57,7 @@ Document Parser Tool（可选）
     "match_result": ...,
     "application_materials": ...,
     "interview_preparation": ...,
+    "llm_status": ...,
     "agent_trace": ...,
 }
 ```
@@ -60,8 +65,9 @@ Document Parser Tool（可选）
 ## 5. 工程化设计
 
 - 核心逻辑从单文件拆分到 `core/`，提高可维护性。
-- Agent 层封装任务边界，方便后续替换为 LLM Agent。
+- Agent 层封装任务边界，方便后续按节点增强，而不推翻主流程。
 - Tool 层独立处理文档解析，避免页面和 Agent 混杂文件处理逻辑。
+- LLM 层保持可选，默认关闭；无 API Key、无模型名或调用失败时自动回退规则版。
 - Trace 层记录每个 Agent 的输入摘要、输出摘要和关键数字。
 - Human-in-the-loop 保留用户最终确认权，不做自动批量投递。
 - `.gitignore` 忽略虚拟环境、缓存、日志和生成报告，保持仓库干净。
@@ -72,8 +78,12 @@ Document Parser Tool（可选）
 
 ```bash
 python scripts/validate_sample.py
+python scripts/validate_sample.py --workflow langgraph
+python scripts/validate_sample.py --llm
 python -m unittest discover -s tests
 ```
+
+默认验收关闭 LLM，确保样例结果不依赖外部 API。`--llm` 只用于尝试增强路径，调用失败时应 fallback 到规则版。
 
 样例基准：
 
@@ -88,6 +98,8 @@ TF-IDF 文本相似度：31.93
 
 - Workflow 返回结构。
 - 样例评分基准。
+- LLM 默认关闭和无 API Key fallback。
+- Rule-based Workflow 与 LangGraph Workflow 的 `llm_status` 字段。
 - TXT 文档解析。
 - PDF / DOCX 解析函数存在性。
 - Agent Trace Markdown 构造。
@@ -99,6 +111,7 @@ TF-IDF 文本相似度：31.93
 - 快速判断某个 JD 是否值得投递。
 - 快速定位简历中的能力缺口。
 - 获得投递前可参考的项目 bullet、打招呼语和面试问题。
+- 在配置 LLM 后获得更自然的表达增强版本；未配置时仍可使用规则版。
 - 通过 Agent Trace 理解系统分析过程。
 
 对项目展示：
@@ -109,9 +122,8 @@ TF-IDF 文本相似度：31.93
 
 ## 8. 后续扩展计划
 
-- 接入 LLM Provider，增强 JD 语义解析和材料生成自然度。
+- 优化 LLM Provider 适配，增强材料生成自然度，但不进入评分链路。
 - 使用 LangGraph 管理 Agent 状态流、失败重试和人工确认节点。
-- 增加 RAG 知识库，用于岗位知识、面试题和项目表达增强。
 - 增加岗位投递记录、简历版本管理和后续跟进提醒。
 - 增加多岗位横向对比和投递优先级排序。
 - 增强文件解析能力，支持复杂排版 PDF / DOCX。

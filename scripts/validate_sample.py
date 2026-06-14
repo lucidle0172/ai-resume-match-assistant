@@ -33,7 +33,7 @@ def main() -> int:
         jd_text = (ROOT_DIR / "samples" / "jd_ai_engineer.txt").read_text(encoding="utf-8")
         resume_text = (ROOT_DIR / "samples" / "resume_sample.txt").read_text(encoding="utf-8")
         setup_jieba(get_jieba_custom_words())
-        workflow_result = run_selected_workflow(workflow_name, jd_text, resume_text)
+        workflow_result = run_selected_workflow(workflow_name, jd_text, resume_text, llm_enabled=args.llm)
         match_result = workflow_result["match_result"]
         analysis_report = build_markdown_report(match_result)
         agent_trace_report = build_agent_trace_markdown(workflow_result)
@@ -44,6 +44,7 @@ def main() -> int:
         print(f"TF-IDF 文本相似度: {match_result['tfidf_score']:.2f}")
         print(f"核心能力覆盖率: {match_result['core_coverage_score']:.2f}")
         print(f"匹配等级: {match_result['level']}")
+        print(f"LLM 状态: {workflow_result.get('llm_status', {})}")
         print(f"Agent Trace 步数: {len(workflow_result.get('agent_trace', []))}")
         print(f"analysis_report.md 是否可构造: {bool(analysis_report.strip())}")
         print(f"agent_trace.md 是否可构造: {bool(agent_trace_report.strip())}")
@@ -63,7 +64,7 @@ def main() -> int:
         if workflow_name == "langgraph":
             if workflow_result.get("workflow_type") != "langgraph":
                 raise AssertionError("LangGraph 模式应返回 workflow_type=langgraph。")
-            assert_consistent_with_rule_based(jd_text, resume_text, match_result)
+            assert_consistent_with_rule_based(jd_text, resume_text, match_result, llm_enabled=args.llm)
 
     except Exception as exc:
         print(f"Sample validation failed: {exc}", file=sys.stderr)
@@ -81,6 +82,11 @@ def parse_args() -> argparse.Namespace:
         default="rule",
         help="Workflow to validate. Default: rule.",
     )
+    parser.add_argument(
+        "--llm",
+        action="store_true",
+        help="Try optional LLM enhancement. Default validation keeps LLM disabled.",
+    )
     return parser.parse_args()
 
 
@@ -90,16 +96,21 @@ def normalize_workflow_name(workflow: str) -> str:
     return workflow
 
 
-def run_selected_workflow(workflow_name: str, jd_text: str, resume_text: str) -> dict[str, object]:
+def run_selected_workflow(
+    workflow_name: str,
+    jd_text: str,
+    resume_text: str,
+    llm_enabled: bool = False,
+) -> dict[str, object]:
     if workflow_name == "langgraph":
         try:
-            return LangGraphJobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+            return LangGraphJobApplicationWorkflow(llm_enabled=llm_enabled).run(jd_text, resume_text, ROLE_TYPE)
         except LangGraphUnavailableError as exc:
             raise RuntimeError(
                 "LangGraph Workflow 暂不可用。请先运行 pip install -r requirements.txt，"
                 "或使用默认规则版验证：python scripts/validate_sample.py。"
             ) from exc
-    return JobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+    return JobApplicationWorkflow(llm_enabled=llm_enabled).run(jd_text, resume_text, ROLE_TYPE)
 
 
 def assert_close(actual: float, expected: float, label: str) -> None:
@@ -111,8 +122,9 @@ def assert_consistent_with_rule_based(
     jd_text: str,
     resume_text: str,
     langgraph_match_result: dict[str, object],
+    llm_enabled: bool = False,
 ) -> None:
-    rule_based_result = JobApplicationWorkflow().run(jd_text, resume_text, ROLE_TYPE)
+    rule_based_result = JobApplicationWorkflow(llm_enabled=llm_enabled).run(jd_text, resume_text, ROLE_TYPE)
     rule_based_match_result = rule_based_result["match_result"]
 
     assert_close(

@@ -21,7 +21,7 @@ class TraceBuilderTest(unittest.TestCase):
         setup_jieba(get_jieba_custom_words())
         jd_text = (ROOT_DIR / "samples" / "jd_ai_engineer.txt").read_text(encoding="utf-8")
         resume_text = (ROOT_DIR / "samples" / "resume_sample.txt").read_text(encoding="utf-8")
-        cls.workflow_result = JobApplicationWorkflow().run(jd_text, resume_text, "AI 提效工程师实习")
+        cls.workflow_result = JobApplicationWorkflow(llm_enabled=False).run(jd_text, resume_text, "AI 提效工程师实习")
 
     def test_build_agent_trace_markdown(self) -> None:
         markdown = build_agent_trace_markdown(self.workflow_result)
